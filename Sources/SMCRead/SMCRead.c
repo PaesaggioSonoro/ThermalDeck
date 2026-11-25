@@ -118,3 +118,24 @@ int32_t td_smc_set_fan_maximum(uint32_t connection, uint8_t fan, float rpm) {
     if (rpm != limit) return TD_SMC_BAD_REPLY;
     return write_fan_value(connection, keys[fan], 0x666c7420, 4, &rpm);
 }
+
+int32_t td_smc_set_fan_target(uint32_t connection, uint8_t fan, float rpm) {
+    if (fan > 1 || !isfinite(rpm) || rpm < 500 || rpm > 10000) return TD_SMC_BAD_REPLY;
+    const uint32_t minima[] = {0x46304d6e, 0x46314d6e};
+    const uint32_t maxima[] = {0x46304d78, 0x46314d78};
+    float limits[2];
+    const uint32_t keys[] = {minima[fan], maxima[fan]};
+    for (int i = 0; i < 2; i++) {
+        TDReadValue value = {0};
+        int32_t result = td_smc_describe(connection, keys[i], &value);
+        if (result != 0) return result;
+        if (value.size != 4 || value.type != 0x666c7420) return TD_SMC_BAD_REPLY;
+        result = td_smc_read(connection, keys[i], &value);
+        if (result != 0) return result;
+        memcpy(&limits[i], value.bytes, sizeof(float));
+    }
+    if (!isfinite(limits[0]) || !isfinite(limits[1]) || limits[0] >= limits[1] ||
+        rpm < limits[0] || rpm > limits[1]) return TD_SMC_BAD_REPLY;
+    const uint32_t targets[] = {0x46305467, 0x46315467};
+    return write_fan_value(connection, targets[fan], 0x666c7420, 4, &rpm);
+}

@@ -30,6 +30,7 @@ final class AppModel {
     private(set) var preferencesNotice: String?
     private(set) var historyNotice: String?
     private(set) var demoCooling: DemoCooling?
+    private(set) var demoCurveName = "Custom"
     let liveCooling: LiveCooling?
 
     private var storedPreferences: Preferences
@@ -176,12 +177,13 @@ final class AppModel {
 
     var coolingLabel: String {
         guard let demoCooling else { return liveCooling?.coolingLabel ?? "Automatic" }
-        return demoCooling.applying ? "Applying " + demoCooling.mode.rawValue + "…" : demoCooling.mode.rawValue
+        let name = demoCooling.mode == .custom ? demoCurveName : demoCooling.mode.rawValue
+        return demoCooling.applying ? "Applying " + name + "…" : name
     }
 
     var canStartMaximumFans: Bool {
         if let demoCooling { return demoCooling.previousMode == nil && demoCooling.canStart() }
-        return liveCooling?.needsRestoration == false && liveCooling?.canToggle == true
+        return liveCooling?.state != .maximum && liveCooling?.canSelectCurve == true
     }
 
     var canUseAutomaticCooling: Bool {
@@ -207,10 +209,27 @@ final class AppModel {
         }
     }
 
+    var maximumRestoreTitle: String? {
+        if let mode = demoCooling?.previousMode {
+            return "Restore " + (mode == .custom ? demoCurveName : mode.rawValue)
+        }
+        if liveCooling?.state == .unconfirmed { return "Restore Automatic" }
+        return liveCooling?.maximumRestoreTitle
+    }
+
+    var canSelectCurve: Bool { demoCooling?.canStart() ?? (liveCooling?.canSelectCurve == true) }
+
+    func activateCurve(_ curve: PercentFanCurve, name: String) {
+        if demoCooling != nil {
+            demoCurveName = name
+            demoCooling?.activateSharedCurve(curve)
+            showDemoFanState()
+        } else { liveCooling?.activateCurve(curve, name: name) }
+    }
+
     func activateDemoCurve() {
         guard let curve = preferences.storedPercentCurve else { return }
-        demoCooling?.activateCustom(curve)
-        showDemoFanState()
+        activateCurve(curve, name: "Custom")
     }
 
     func restoreAutomaticCooling() {

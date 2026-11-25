@@ -91,6 +91,12 @@ public struct PercentFanCurve: Codable, Equatable, Sendable {
         guard (0...100).contains(percent), let maximum, (1...20_000).contains(maximum) else { return nil }
         return maximum * (percent / 100)
     }
+
+    public func controlPercent(for celsius: Double) -> Double? {
+        guard (5...125).contains(celsius), let first = points.first else { return nil }
+        if celsius >= 90 { return 100 }
+        return celsius < first.celsius ? 0 : target(for: celsius)
+    }
 }
 
 private func validateCurve<Point>(

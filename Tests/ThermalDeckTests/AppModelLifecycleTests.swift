@@ -106,3 +106,22 @@ private actor LifecycleSource: TelemetrySource {
 
     func reset() { temperature += 5 }
 }
+
+@MainActor @Test func presetSelectionAndMaximumRestoreItsNameAndWakeStaysAutomatic() async throws {
+    let workspace = NotificationCenter()
+    let model = AppModel(source: DemoSource(), workspace: workspace)
+    try await waitForSnapshot(model) { $0.fans.count == 2 }
+    model.activateCurve(CoolingPreset.balanced.curve, name: CoolingPreset.balanced.rawValue)
+    #expect(model.coolingLabel == "Balanced")
+    #expect(model.canStartMaximumFans)
+    model.toggleMaximumFans()
+    #expect(model.maximumRestoreTitle == "Restore Balanced")
+    model.toggleMaximumFans()
+    #expect(model.coolingLabel == "Balanced")
+    #expect(model.maximumRestoreTitle == nil)
+    workspace.post(name: NSWorkspace.willSleepNotification, object: nil)
+    try await waitForSnapshot(model) { $0.health == .paused }
+    workspace.post(name: NSWorkspace.didWakeNotification, object: nil)
+    try await waitForSnapshot(model) { $0.fans.count == 2 }
+    #expect(model.coolingLabel == "Automatic")
+}

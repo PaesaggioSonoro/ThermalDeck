@@ -1,6 +1,6 @@
 # ADR 0003 — Keep fan control isolated from hardware
 
-Status: Superseded by the authenticated maximum-only helper described in [fan control](../../safety/fan-control.md).
+Status: Superseded by the authenticated helper described in [fan control](../../safety/fan-control.md) and [ADR 0005](0005-average-driven-curves.md).
 
 ## Context
 

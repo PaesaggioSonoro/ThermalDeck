@@ -18,7 +18,7 @@ let package = Package(
         .target(name: "SMCRead", linkerSettings: [.linkedFramework("IOKit")]),
         .target(name: "HardwareAccess", dependencies: ["ThermalCore", "SMCRead"]),
         .executableTarget(name: "ThermalProbe", dependencies: ["HardwareAccess", "ThermalCore"]),
-        .executableTarget(name: "ThermalFanHelper", dependencies: ["HardwareAccess"]),
+        .executableTarget(name: "ThermalFanHelper", dependencies: ["HardwareAccess", "ThermalCore"]),
         .executableTarget(name: "ThermalDeck", dependencies: ["HardwareAccess", "ThermalCore", "ControlSimulation"]),
         .testTarget(name: "ThermalCoreTests", dependencies: ["ThermalCore", "HardwareAccess", "ControlSimulation"]),
         .testTarget(name: "ThermalDeckTests", dependencies: ["ThermalDeck", "ThermalCore"])

@@ -1,4 +1,6 @@
 import Testing
+import ThermalCore
+import Foundation
 @testable import HardwareAccess
 
 private final class FanRegisters: MaximumFanRegisters {
@@ -16,6 +18,7 @@ private final class FanRegisters: MaximumFanRegisters {
     var settleDelay: Duration?
     private var targetWrittenAt: [UInt8: ContinuousClock.Instant] = [:]
     var thermalPressure = false
+    var curveTemperature: Double? = 55
     var writes = 0
     var time = ContinuousClock.now
 
@@ -71,9 +74,11 @@ private final class FanRegisters: MaximumFanRegisters {
         return true
     }
 
+    func setTarget(_ rpm: Double, fan: UInt8) -> Bool { setMaximum(rpm, fan: fan) }
+
     func controller() -> MaximumFanController {
         .init(registers: self, wait: { [self] delay in time += .seconds(delay) },
-              now: { [self] in time }, canOverride: { [self] in !thermalPressure })
+              now: { [self] in time }, temperature: { [self] in curveTemperature }, canOverride: { [self] in !thermalPressure })
     }
 }
 
@@ -151,4 +156,82 @@ private final class FanRegisters: MaximumFanRegisters {
     #expect(control.status() == .stopped)
     #expect(registers.flag == 0)
     #expect(registers.modes == [3, 3])
+}
+
+@Test func liveCurveArmsWithoutOverridingBelowItsStartAndRunsBothFansAtTheSamePercentage() {
+    let registers = FanRegisters()
+    registers.curveTemperature = 40
+    let control = registers.controller()
+    #expect(control.start(curve: CoolingPreset.balanced.curve) == .curve)
+    #expect(registers.writes == 0)
+    #expect(control.needsRestoration) // An armed curve still belongs to the requesting session.
+    registers.curveTemperature = 55
+    #expect(control.status() == .curve)
+    let percent = CoolingPreset.balanced.curve.target(for: 55)!
+    #expect(zip(registers.targets, registers.maxima).allSatisfy { abs($0 / $1 * 100 - percent) < 0.01 })
+    registers.curveTemperature = 80
+    #expect(control.status() == .curve)
+    #expect(registers.targets == registers.maxima)
+    #expect(control.restore() == .automatic)
+    #expect(!control.needsRestoration)
+}
+
+@Test func liveCurveUpdatesAfterHandoffAndCanSwitchToMaximumAndBack() {
+    let registers = FanRegisters()
+    registers.manualAvailableAt = registers.time + .seconds(8)
+    let control = MaximumFanController(registers: registers,
+        wait: { registers.time += .seconds($0) }, now: { registers.time },
+        temperature: { registers.time >= registers.manualAvailableAt! ? 88 : 48 })
+    #expect(control.start(curve: CoolingPreset.quiet.curve) == .curve)
+    #expect(registers.targets == registers.maxima)
+    #expect(control.start() == .maximum)
+    #expect(control.start(curve: CoolingPreset.performance.curve) == .curve)
+    #expect(control.restore() == .automatic)
+}
+
+@Test func liveCurveReleasesToMacOSWhenCoolAndStaysArmedUntilExplicitAutomatic() {
+    let registers = FanRegisters()
+    let control = registers.controller()
+    #expect(control.start(curve: CoolingPreset.quiet.curve) == .curve)
+    registers.curveTemperature = 35
+    registers.time += .seconds(5)
+    #expect(control.status() == .curve)
+    #expect(registers.flag == 0)
+    #expect(registers.modes == [3, 3])
+    #expect(control.needsRestoration)
+    registers.curveTemperature = 60
+    #expect(control.status() == .curve)
+    #expect(registers.flag == 1)
+    #expect(control.restore() == .automatic)
+}
+
+@Test func liveCurveMissingAveragesAndPartialWritesRestoreBothFans() {
+    let registers = FanRegisters()
+    let control = registers.controller()
+    #expect(control.start(curve: CoolingPreset.quiet.curve) == .curve)
+    registers.curveTemperature = nil
+    #expect(control.status() == .failed)
+    #expect(registers.flag == 0)
+    #expect(!control.needsRestoration)
+    registers.curveTemperature = 55
+    registers.rejectSecondTarget = true
+    #expect(control.start(curve: CoolingPreset.balanced.curve) == .failed)
+    #expect(registers.modes == [3, 3])
+    #expect(registers.flag == 0)
+}
+
+@Test func liveCurveRejectsStalledFansAndThermalPressure() {
+    let registers = FanRegisters()
+    registers.holdMeasuredSpeed = true
+    let control = registers.controller()
+    #expect(control.start(curve: CoolingPreset.performance.curve) == .curve)
+    #expect(control.status() == .curve)
+    registers.time += .seconds(13)
+    #expect(control.status() == .failed)
+    #expect(registers.flag == 0)
+    registers.holdMeasuredSpeed = false
+    #expect(control.start(curve: CoolingPreset.quiet.curve) == .curve)
+    registers.thermalPressure = true
+    #expect(control.status() == .failed)
+    #expect(registers.flag == 0)
 }

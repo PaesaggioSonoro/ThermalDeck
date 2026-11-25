@@ -61,6 +61,10 @@ final class SMCConnection {
         td_smc_set_fan_mode(port, fan, value ? 1 : 0) == 0
     }
 
+    func setFanTarget(_ rpm: Double, fan: UInt8) -> Bool {
+        td_smc_set_fan_target(port, fan, Float(rpm)) == 0
+    }
+
     func setFanMaximum(_ rpm: Double, fan: UInt8) -> Bool {
         td_smc_set_fan_maximum(port, fan, Float(rpm)) == 0
     }

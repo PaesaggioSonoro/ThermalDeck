@@ -22,6 +22,7 @@ protocol MaximumFanRegisters {
     func setOverride(_ enabled: Bool) -> Bool
     func setManual(_ enabled: Bool, fan: UInt8) -> Bool
     func setMaximum(_ rpm: Double, fan: UInt8) -> Bool
+    func setTarget(_ rpm: Double, fan: UInt8) -> Bool
 }
 
 extension SMCConnection: MaximumFanRegisters {
@@ -45,6 +46,7 @@ extension SMCConnection: MaximumFanRegisters {
     func setOverride(_ enabled: Bool) -> Bool { setFanOverride(enabled) }
     func setManual(_ enabled: Bool, fan: UInt8) -> Bool { setFanManual(enabled, fan: fan) }
     func setMaximum(_ rpm: Double, fan: UInt8) -> Bool { setFanMaximum(rpm, fan: fan) }
+    func setTarget(_ rpm: Double, fan: UInt8) -> Bool { setFanTarget(rpm, fan: fan) }
 }
 
 /// Access this controller from one serial queue. No controller state is persisted.
@@ -54,6 +56,11 @@ public final class MaximumFanController {
     private let wait: (TimeInterval) -> Void
     private let now: () -> ContinuousClock.Instant
     private let canOverride: () -> Bool
+    private let temperature: () -> Double?
+    private var activeCurve: PercentFanCurve?
+    private var response = LiveCurveResponse()
+    private var divergedSince: ContinuousClock.Instant?
+    private var bounds: [ClosedRange<Double>] = []
     private var ownsOverride = false
     private var touchedFans: Set<UInt8> = []
     private var expected: [Double] = []
@@ -66,7 +73,9 @@ public final class MaximumFanController {
     public convenience init?() {
         guard MaximumFanController.supports(AppleSMCSource().machine),
               let connection = try? SMCConnection() else { return nil }
-        self.init(registers: connection, canOverride: {
+        self.init(registers: connection, temperature: {
+            M4ProTemperatureCatalog.controlTemperature { connection.number($0, formats: ["flt ", "sp78", "ioft"]) }
+        }, canOverride: {
             let thermalState = ProcessInfo.processInfo.thermalState
             return thermalState == .nominal || thermalState == .fair
         })
@@ -74,16 +83,19 @@ public final class MaximumFanController {
 
     init(registers: any MaximumFanRegisters, wait: @escaping (TimeInterval) -> Void = Thread.sleep,
          now: @escaping () -> ContinuousClock.Instant = { .now },
+         temperature: @escaping () -> Double? = { nil },
          canOverride: @escaping () -> Bool = { true }) {
         self.registers = registers
         self.wait = wait
         self.now = now
         self.canOverride = canOverride
+        self.temperature = temperature
     }
 
-    public var needsRestoration: Bool { ownsOverride || !touchedFans.isEmpty }
+    public var needsRestoration: Bool { activeCurve != nil || ownsOverride || !touchedFans.isEmpty }
 
     public func status() -> FanControlResult {
+        if activeCurve != nil { return updateCurve() }
         if needsRestoration {
             if canOverride() && atMaximum(registers.read()) { return .maximum }
             return restore() == .automatic ? .stopped : .unconfirmed
@@ -93,20 +105,17 @@ public final class MaximumFanController {
     }
 
     public func start() -> FanControlResult {
-        if needsRestoration { return status() }
-        guard canOverride() else { return .thermalPressure }
-        guard let baseline = registers.read() else { return .unavailable }
-        guard baseline.systemManaged else { return .external }
-
-        // Record intent before each command. A failed call does not prove it changed nothing.
-        ownsOverride = true
-        guard registers.setOverride(true),
-              poll(for: .seconds(7), while: canOverride, until: { reading in
-                  reading.override == 1 && reading.fans.count == 2 && reading.fans.allSatisfy { $0.mode == 0 }
-              }) else { return failedStart("Firmware did not yield both fans") }
-
+        if activeCurve == nil && needsRestoration { return status() }
+        activeCurve = nil
+        guard canOverride() else { return needsRestoration ? failedStart("Thermal pressure") : .thermalPressure }
+        guard let baseline = registers.read() else { return needsRestoration ? failedStart("Missing readback") : .unavailable }
+        if !needsRestoration {
+            guard baseline.systemManaged else { return .external }
+            bounds = baseline.fans.map { $0.minimum...$0.maximum }
+            guard acquire() else { return failedStart("Firmware did not yield both fans") }
+        }
         let targets = baseline.fans.map(\.maximum)
-        guard configureMaximum(targets: targets) else {
+        guard configureTargets({ targets }, maximum: true) else {
             return failedStart("Could not confirm both manual fan targets")
         }
         expected = targets
@@ -117,8 +126,68 @@ public final class MaximumFanController {
         return .maximum
     }
 
+    public func start(curve: PercentFanCurve) -> FanControlResult {
+        guard canOverride() else { return needsRestoration ? failedStart("Thermal pressure") : .thermalPressure }
+        guard let baseline = registers.read() else { return .unavailable }
+        guard ownsOverride || baseline.systemManaged else { return .external }
+        if !ownsOverride { bounds = baseline.fans.map { $0.minimum...$0.maximum } }
+        activeCurve = curve
+        response = LiveCurveResponse()
+        divergedSince = nil
+        return updateCurve()
+    }
+
+    private func acquire() -> Bool {
+        ownsOverride = true
+        return registers.setOverride(true) && poll(for: .seconds(7), while: canOverride, until: {
+            $0.override == 1 && $0.fans.count == 2 && $0.fans.allSatisfy { $0.mode == 0 }
+        })
+    }
+
+    private func updateCurve() -> FanControlResult {
+        guard let curve = activeCurve, canOverride(), let reading = registers.read(),
+              reading.fans.map({ $0.minimum...$0.maximum }) == bounds,
+              let percent = response.step(curve: curve, celsius: temperature(), at: now()) else {
+            return failedStart("Curve temperature or fan capabilities unavailable")
+        }
+        if ownsOverride {
+            guard targetsApplied(reading, targets: expected) else { return failedStart("Curve readback diverged") }
+            let deviated = zip(reading.fans, expected).contains { abs($0.actual - $1) > max(300, $1 * 0.25) }
+            if deviated {
+                divergedSince = divergedSince ?? now()
+                if let since = divergedSince, since.duration(to: now()) >= .seconds(12) {
+                    return failedStart("Curve fan speed did not settle")
+                }
+            } else { divergedSince = nil }
+        } else if !reading.systemManaged { return failedStart("Another controller acquired the fans") }
+
+        if percent <= 0 {
+            if ownsOverride {
+                let savedResponse = response
+                guard restore() == .automatic else { return .unconfirmed }
+                activeCurve = curve
+                response = savedResponse
+                bounds = reading.fans.map { $0.minimum...$0.maximum }
+            }
+            return .curve
+        }
+        if !ownsOverride {
+            guard acquire() else { return failedStart("Firmware did not yield both fans") }
+        }
+        // Re-read the averages throughout the handoff: firmware can take seconds
+        // to yield, so the temperature from before spin-up must not set the target.
+        guard configureTargets({ [self] in
+            guard let percent = response.step(curve: curve, celsius: temperature(), at: now()) else { return nil }
+            return bounds.map { max($0.lowerBound, $0.upperBound * percent / 100) }
+        }, maximum: false) else { return failedStart("Curve targets could not be verified") }
+        return .curve
+    }
+
     public func restore() -> FanControlResult {
-        guard needsRestoration else {
+        activeCurve = nil
+        response = LiveCurveResponse()
+        divergedSince = nil
+        guard ownsOverride || !touchedFans.isEmpty else {
             guard let reading = registers.read() else { return .unavailable }
             return reading.systemManaged ? .automatic : .external
         }
@@ -139,26 +208,31 @@ public final class MaximumFanController {
         return .automatic
     }
 
-    private func configureMaximum(targets: [Double]) -> Bool {
-        // Mode 0 can hold the fans near idle speed for several seconds before
-        // the firmware will accept mode 1. Give both fans the same deadline.
+    private func configureTargets(_ targets: () -> [Double]?, maximum: Bool) -> Bool {
         let deadline = now().advanced(by: .seconds(18))
+        var pendingTargets: [Double]?
         repeat {
             guard canOverride(), let reading = registers.read(), reading.override == 1,
-                  reading.fans.count == targets.count,
-                  zip(reading.fans, targets).allSatisfy({ fan, rpm in
-                      fan.maximum == rpm && (fan.mode == 0 || fan.mode == 1)
-                  }) else { return false }
-            if targetsApplied(reading, targets: targets) { return true }
-
+                  reading.fans.map({ $0.minimum...$0.maximum }) == bounds,
+                  let latest = targets(), latest.count == 2,
+                  zip(bounds, latest).allSatisfy({ $0.contains($1) }),
+                  reading.fans.allSatisfy({ $0.mode == 0 || $0.mode == 1 }) else { return false }
+            // Freeze decreases during one write/readback transaction, but honor
+            // rising demand immediately. A moving target must not cause a timeout.
+            let requested = pendingTargets.map { previous in zip(previous, latest).map { max($0, $1) } } ?? latest
+            if reading.fans.allSatisfy({ $0.mode == 1 }) { pendingTargets = requested }
+            if targetsApplied(reading, targets: requested) {
+                expected = requested
+                return true
+            }
             for (index, fan) in reading.fans.enumerated() {
                 let id = UInt8(index)
-                let rpm = targets[index]
                 if fan.mode == 0 {
                     touchedFans.insert(id)
                     _ = registers.setManual(true, fan: id)
-                } else if touchedFans.contains(id), abs(fan.target - rpm) > 1 {
-                    _ = registers.setMaximum(rpm, fan: id)
+                } else if touchedFans.contains(id), abs(fan.target - requested[index]) > 1 {
+                    if maximum { _ = registers.setMaximum(requested[index], fan: id) }
+                    else { _ = registers.setTarget(requested[index], fan: id) }
                 }
             }
             wait(0.15)
@@ -181,6 +255,7 @@ public final class MaximumFanController {
 
     private func clearOwnership() {
         expected = []
+        bounds = []
         touchedFans.removeAll()
         ownsOverride = false
     }
@@ -194,9 +269,10 @@ public final class MaximumFanController {
 
     private func targetsApplied(_ reading: MaximumFanReadback, targets: [Double]) -> Bool {
         guard reading.override == 1, targets.count == 2, reading.fans.count == targets.count,
+              reading.fans.map({ $0.minimum...$0.maximum }) == bounds,
               touchedFans.count == targets.count else { return false }
         return zip(reading.fans, targets).allSatisfy { fan, rpm in
-            fan.mode == 1 && fan.maximum == rpm && abs(fan.target - rpm) <= 1
+            fan.mode == 1 && (fan.minimum...fan.maximum).contains(rpm) && abs(fan.target - rpm) <= 1
         }
     }
 

@@ -10,7 +10,7 @@ public struct DemoCooling {
     }
 
     private enum Profile {
-        case automatic, custom(PercentFanCurve)
+        case automatic, custom(PercentFanCurve), shared(PercentFanCurve)
     }
 
     private static let sensorIDs: Set<SensorID> = [.init(rawValue: "DEMO-CPU"), .init(rawValue: "DEMO-GPU")]
@@ -22,6 +22,8 @@ public struct DemoCooling {
     private var sampledAt: Duration = .zero
     private var profile: Profile = .automatic
     private var maximum = false
+    private var sharedResponse = LiveCurveResponse()
+    private var sharedPercent = 0.0
     public private(set) var notice: String?
 
     public init(startingAt origin: ContinuousClock.Instant = .now) { self.origin = origin }
@@ -30,12 +32,14 @@ public struct DemoCooling {
         if case .recoveryRequired = coordinator.state { return .unconfirmed }
         if maximum { return .maximum }
         if case .custom = profile { return .custom }
+        if case .shared = profile { return .custom }
         return .automatic
     }
 
     public var previousMode: Mode? {
         guard maximum else { return nil }
         if case .custom = profile { return .custom }
+        if case .shared = profile { return .custom }
         return .automatic
     }
 
@@ -46,7 +50,14 @@ public struct DemoCooling {
         latest = snapshot
         sampledAt = origin.duration(to: now)
         updatePlant(snapshot, at: now)
-        if maximum || mode == .custom {
+        if !maximum, case .shared(let curve) = profile {
+            guard let percent = sharedResponse.step(curve: curve, celsius: snapshot.curveTemperature(at: now), at: now) else {
+                restoreAutomatic(at: now)
+                notice = "Demo curve stopped because fresh averages are unavailable."
+                return snapshot
+            }
+            sharedPercent = percent
+        } else if maximum || mode == .custom {
             coordinator.heartbeat(at: sampledAt)
             coordinator.tick(temperatures: inputs(at: now), at: sampledAt)
             switch coordinator.state {
@@ -75,9 +86,8 @@ public struct DemoCooling {
             // Restore system mode even if the previous curve can no longer be safely reapplied.
             let previous = profile
             restoreAutomatic(at: now)
-            if case let .custom(curve) = previous {
-                activateCustom(curve, at: now)
-            }
+            if case let .custom(curve) = previous { activateCustom(curve, at: now) }
+            if case let .shared(curve) = previous { activateSharedCurve(curve, at: now) }
             return
         }
         guard canStart(at: now) else { return }
@@ -90,6 +100,14 @@ public struct DemoCooling {
         } else {
             notice = "Maximum speed could not be applied. Demo cooling is Automatic."
         }
+    }
+
+    public mutating func activateSharedCurve(_ curve: PercentFanCurve, at now: ContinuousClock.Instant = .now) {
+        restoreAutomatic(at: now)
+        guard mode == .automatic, canStart(at: now),
+              let percent = sharedResponse.step(curve: curve, celsius: latest?.curveTemperature(at: now), at: now) else { return }
+        sharedPercent = percent
+        profile = .shared(curve)
     }
 
     public mutating func activateCustom(_ curve: PercentFanCurve, at now: ContinuousClock.Instant = .now) {
@@ -106,6 +124,8 @@ public struct DemoCooling {
         coordinator.automatic(at: origin.duration(to: now))
         profile = .automatic
         maximum = false
+        sharedResponse = LiveCurveResponse()
+        sharedPercent = 0
         notice = mode == .unconfirmed ? "Automatic cooling could not be confirmed for both demo fans." : nil
     }
 
@@ -118,6 +138,14 @@ public struct DemoCooling {
     public func presentedSnapshot(at now: ContinuousClock.Instant = .now) -> Snapshot? {
         guard let latest, mode != .automatic else { return latest }
         let fans = latest.fans.map { fan in
+            if !maximum, case .shared = profile {
+                guard sharedPercent > 0, let minimum = fan.minimum, let maximum = fan.maximum,
+                      !fan.speed.hasExpired(at: now) else { return fan }
+                let target = max(minimum, maximum * sharedPercent / 100)
+                return Fan(id: fan.id, speed: Reading(target, within: 0...20_000, at: fan.speed.timestamp,
+                    sampledAt: now, validity: now.duration(to: fan.speed.expiresAt)),
+                    minimum: minimum, maximum: maximum, target: target, mode: .manual)
+            }
             guard let simulated = coordinator.backend.fans[fan.id], simulated.mode == .manual,
                   !fan.speed.hasExpired(at: now) else { return fan }
             return Fan(

@@ -10,7 +10,7 @@
 | TD-05 | History, charts and notifications | Complete, policy tested |
 | TD-06 | Control feasibility and simulation | Complete, simulated only |
 | TD-07 | Validated hardware control and helper | Max Fans, Restore Automatic and normal-quit handoff physically verified on Mac16,7. Sleep/wake during an override remains unverified. |
-| TD-08 | Profiles and offline curve editing | Complete, simulation only |
+| TD-08 | Profiles and curve editing | Three presets and the shared percentage editor implemented. Saved curves run in live or Demo sessions; physical variable-speed verification is pending. |
 | TD-09 | UI and integration | Complete, local smoke tested |
 | TD-10 | Reliability and performance | Complete, physical sleep/wake unverified |
 | TD-11 | Optional advanced features | Export, display options, battery power, and local diagnostics complete. Update checking awaits a release endpoint. |
@@ -18,7 +18,7 @@
 | TD-13 | Sensor, menu bar, polling and shared percentage controls | Implemented and checked in the QA app |
 | TD-14 | Maximum fan override and prior mode restoration | Verified in Demo and on the development Mac. Automatic is the only prior mode for live overrides. |
 | TD-15 | Cooling shortcuts, selected sensor history and fan alerts | Implemented. Native notification delivery and the menu bar actions need installed testing. |
-| TD-16 | Live curves and adjustable fan targets | Pending trusted control sensors and a validated cooling floor. Independent fan controls are deferred. |
+| TD-16 | Live curves and adjustable fan targets | Three early-start presets and custom shared curves implemented using max(CPU Core Average, GPU Cluster Average), with helper-side sampling and bounded targets. Tests pass; physical variable-speed verification requires the updated helper. Independent fan controls are deferred. |
 | TD-17 | Discover and name more M4 Pro temperatures | AppleSMC and HID verified on Mac16,7. Additional probes are available in the diagnostic catalog. |
 | TD-18 | Match the M4 Pro Sensors list to Macs Fan Control labels | 26 requested entries, with four efficiency-core labels sharing two sensor readings. |
 | TD-19 | Match automatic menu bar temperatures to Sensors | Uses visible readings and the same precision. The dropdown identifies the source. |

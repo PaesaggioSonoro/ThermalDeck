@@ -3,12 +3,12 @@ import Testing
 import ThermalCore
 import ControlSimulation
 
-private func demoSample(at time: ContinuousClock.Instant, demand: Double = 1_600) -> Snapshot {
+private func demoSample(at time: ContinuousClock.Instant, demand: Double = 1_600, temperature: Double = 60) -> Snapshot {
     let machine = Machine(model: "Demo", chip: "Demo", os: "Demo")
     let date = Date()
     let temperatures = [("DEMO-CPU", SensorGroup.cpu), ("DEMO-GPU", .gpu)].map { id, group in
         Temperature(id: .init(rawValue: id), group: group,
-                    reading: Reading(60, within: 0...125, at: date, sampledAt: time), format: "Demo")
+                    reading: Reading(temperature, within: 0...125, at: date, sampledAt: time), format: "Demo")
     }
     let fans = [6_000.0, 5_500].enumerated().map { id, maximum in
         Fan(id: .init(rawValue: id), speed: Reading(demand, within: 0...20_000, at: date, sampledAt: time),
@@ -69,4 +69,23 @@ private func demoSample(at time: ContinuousClock.Instant, demand: Double = 1_600
     #expect(cooling.mode == .automatic)
     #expect(cooling.notice != nil)
     #expect(cooling.presentedSnapshot(at: later)?.fans.map(\.mode) == [.system, .system])
+}
+
+@Test func demoSharedCurveUsesTheSameEarlyStartAndRestoresAfterMaximum() {
+    let start = ContinuousClock.now
+    var cooling = DemoCooling(startingAt: start)
+    _ = cooling.update(demoSample(at: start, temperature: 40), at: start)
+    cooling.activateSharedCurve(CoolingPreset.quiet.curve, at: start)
+    #expect(cooling.mode == .custom)
+    #expect(cooling.presentedSnapshot(at: start)?.fans.map(\.mode) == [.system, .system])
+    let warm = start + .seconds(1)
+    let sample = cooling.update(demoSample(at: warm, temperature: 55), at: warm)
+    #expect(sample.fans.map(\.target) == [2625, 2406.25])
+    cooling.toggleMaximum(at: warm)
+    #expect(cooling.previousMode == .custom)
+    cooling.toggleMaximum(at: warm)
+    #expect(cooling.mode == .custom)
+    #expect(cooling.presentedSnapshot(at: warm)?.fans.map(\.target) == sample.fans.map(\.target))
+    cooling.suspend(at: warm)
+    #expect(cooling.mode == .automatic)
 }

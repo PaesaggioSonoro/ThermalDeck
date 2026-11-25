@@ -164,12 +164,10 @@ struct Dashboard: View {
     }
 
     private var cooling: some View {
-        let previousMode = model.demoCooling?.previousMode
         let live = model.liveCooling
-        let canToggle = previousMode != nil || model.demoCooling?.canStart() == true || live?.canToggle == true
-        let isRestoring = previousMode != nil || live?.needsRestoration == true
-        let title = previousMode.map { "Restore " + $0.rawValue } ??
-            (isRestoring ? "Restore Automatic" : "Max Fans")
+        let canToggle = model.demoCooling?.canStart() == true || model.demoCooling?.previousMode != nil || live?.canToggle == true
+        let isRestoring = model.maximumRestoreTitle != nil
+        let title = model.maximumRestoreTitle ?? "Max Fans"
         return GroupBox {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {

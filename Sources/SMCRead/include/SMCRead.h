@@ -27,5 +27,6 @@ int32_t td_smc_read(uint32_t connection, uint32_t key, TDReadValue *value);
 int32_t td_smc_set_fan_override(uint32_t connection, uint8_t enabled);
 int32_t td_smc_set_fan_mode(uint32_t connection, uint8_t fan, uint8_t mode);
 int32_t td_smc_set_fan_maximum(uint32_t connection, uint8_t fan, float rpm);
+int32_t td_smc_set_fan_target(uint32_t connection, uint8_t fan, float rpm);
 
 #endif

@@ -15,10 +15,10 @@ final class LiveCooling {
             switch self {
             case .unsupported: "Live fan control is unavailable for this Mac or macOS build."
             case .needsSignedBuild: "Live fan control needs a signed ThermalDeck build."
-            case .needsLocalInstall: "Install the local fan helper to use Max Fans."
+            case .needsLocalInstall: "Install the local fan helper to use fan control."
             case .needsLocalUpdate: "Reinstall the local fan helper for this ThermalDeck build."
             case .missingHelper: "This build does not include the fan control helper."
-            case .needsSetup: "Set up the fan control helper to use Max Fans."
+            case .needsSetup: "Set up the fan control helper to use fan control."
             case .needsApproval: "Approve the fan control helper in System Settings."
             case .ready: nil
             }
@@ -35,7 +35,7 @@ final class LiveCooling {
         }
     }
 
-    private enum Command { case status, maximum, automatic }
+    private enum Command { case status, maximum, automatic, curve(Data) }
 
     private let machine: Machine
     private let service: SMAppService
@@ -61,6 +61,14 @@ final class LiveCooling {
     private(set) var needsRestoration = false
     private(set) var notice: String?
     private(set) var preparingInstaller = false
+    private(set) var curveName: String?
+    private var selectedCurve: PercentFanCurve?
+    private var previousCurve: (name: String, curve: PercentFanCurve)?
+
+    var maximumRestoreTitle: String? {
+        guard state == .maximum else { return nil }
+        return "Restore " + (previousCurve?.name ?? "Automatic")
+    }
 
     init(machine: Machine) {
         self.machine = machine
@@ -79,16 +87,19 @@ final class LiveCooling {
         if changing { return needsRestoration ? "Changing fan control…" : "Checking fan control…" }
         return switch state {
         case .maximum: "Maximum"
+        case .curve: curveName ?? "Curve"
         case .external, .busy: "Controlled by another app"
         case .unconfirmed: "Automatic unconfirmed"
         default: "Automatic"
         }
     }
 
-    var canToggle: Bool {
-        !changing && (needsRestoration ||
-            (availability == .ready && [.automatic, .failed, .stopped, .thermalPressure].contains(state)))
+    var canSelectCurve: Bool {
+        !changing && availability == .ready &&
+            [.automatic, .maximum, .curve, .failed, .stopped, .thermalPressure].contains(state)
     }
+
+    var canToggle: Bool { !changing && (needsRestoration || canSelectCurve) }
 
     func refresh() {
         guard !changing, watch == nil,
@@ -166,12 +177,29 @@ final class LiveCooling {
         }
     }
 
+    func activateCurve(_ curve: PercentFanCurve, name: String) {
+        guard canSelectCurve, let data = try? JSONEncoder().encode(curve) else { return }
+        selectedCurve = curve
+        curveName = name
+        previousCurve = nil
+        begin(.curve(data))
+    }
+
     func toggle() {
         guard canToggle else { return }
-        if needsRestoration {
+        if state == .unconfirmed {
             Task { await restore() }
-            return
+        } else if state == .maximum {
+            if let previousCurve {
+                activateCurve(previousCurve.curve, name: previousCurve.name)
+            } else { Task { await restore() } }
+        } else {
+            if let selectedCurve, let curveName { previousCurve = (curveName, selectedCurve) }
+            begin(.maximum)
         }
+    }
+
+    private func begin(_ command: Command) {
         changing = true
         needsRestoration = true
         revision += 1
@@ -180,13 +208,10 @@ final class LiveCooling {
         reportIssue?(nil)
         Task {
             guard revision == requestRevision else { return }
-            let result = await send(.maximum)
+            let result = await send(command)
             guard revision == requestRevision else { return }
             changing = false
-            if result == .unavailable {
-                connectionLost()
-                return
-            }
+            if result == .unavailable { connectionLost(); return }
             apply(result)
         }
     }
@@ -264,16 +289,21 @@ final class LiveCooling {
     private func apply(_ result: FanControlResult) {
         if result == .automatic && [.failed, .stopped, .thermalPressure].contains(state) { return }
         state = result
-        needsRestoration = result == .maximum || result == .unconfirmed
+        needsRestoration = result == .maximum || result == .curve || result == .unconfirmed
+        if !needsRestoration {
+            selectedCurve = nil
+            curveName = nil
+            previousCurve = nil
+        }
         notice = switch result {
-        case .failed: "Maximum speed could not be verified. The fans returned to Automatic."
+        case .failed: "Fan control could not be verified. The fans returned to Automatic."
         case .stopped: "The override ended and the fans returned to Automatic."
         case .unavailable: signing?.team == nil
             ? "The local fan helper could not be reached. Check the installation, then reopen ThermalDeck."
             : "The fan control helper could not be reached."
         case .unsupported: "The fan control helper could not verify this Mac."
         case .unconfirmed: "System control could not be confirmed. Choose Restore Automatic to retry."
-        case .thermalPressure: "Try Max Fans again after macOS thermal pressure drops."
+        case .thermalPressure: "Try fan control again after macOS thermal pressure drops."
         default: nil
         }
         switch result {
@@ -331,6 +361,7 @@ final class LiveCooling {
             case .status: service.status(reply: reply)
             case .maximum: service.maximum(reply: reply)
             case .automatic: service.automatic(reply: reply)
+            case .curve(let data): service.curve(data, reply: reply)
             }
             Task { [weak self] in
                 // Quit can queue behind spin-up and two bounded restore attempts.

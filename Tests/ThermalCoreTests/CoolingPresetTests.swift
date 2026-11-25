@@ -1,0 +1,64 @@
+import Foundation
+import Testing
+import ThermalCore
+@testable import HardwareAccess
+
+@Test func presetsShareAnEarlyStartAndDifferOnlyInSteepness() {
+    for preset in CoolingPreset.allCases {
+        var response = LiveCurveResponse()
+        let now = ContinuousClock.now
+        #expect(response.step(curve: preset.curve, celsius: 44, at: now) == 0)
+        #expect(response.step(curve: preset.curve, celsius: 45, at: now) == 25)
+        #expect(preset.curve.target(for: preset.fullSpeedCelsius) == 100)
+        #expect(preset.curve.points.count == 2)
+    }
+    for temperature in stride(from: 45.0, through: 115.0, by: 0.5) {
+        let quiet = CoolingPreset.quiet.curve.target(for: temperature)!
+        let balanced = CoolingPreset.balanced.curve.target(for: temperature)!
+        let performance = CoolingPreset.performance.curve.target(for: temperature)!
+        #expect(quiet <= balanced && balanced <= performance)
+    }
+}
+
+@Test func curveResponseRisesImmediatelySmoothsDeclinesAndUsesAverageEmergencySpeed() throws {
+    let now = ContinuousClock.now
+    let curve = try PercentFanCurve(points: [.init(celsius: 45, percent: 25), .init(celsius: 110, percent: 60)])
+    #expect(curve.controlPercent(for: 30) == 0)
+    #expect(curve.controlPercent(for: 90) == 100)
+    var response = LiveCurveResponse()
+    #expect(response.step(curve: curve, celsius: 45, at: now) == 25)
+    #expect(response.step(curve: curve, celsius: 90, at: now + .seconds(1)) == 100)
+    #expect(response.step(curve: curve, celsius: 50, at: now + .seconds(2)) == 90)
+    #expect(response.step(curve: curve, celsius: nil, at: now + .seconds(3)) == nil)
+    #expect(response.step(curve: curve, celsius: .nan, at: now + .seconds(4)) == nil)
+}
+
+@Test func helperControlTemperatureUsesBothCuratedAveragesAndNeverHotspotOrParkedValues() {
+    var values: [String: Double] = ["Te05": 50, "Te0S": 60, "TCMz": 125]
+    for key in ["Tg05", "Tg0S", "Tg0Y", "Tg0k", "Tg0z"] { values[key] = 47 }
+    values["Tp1j"] = 40
+    values["Tp01"] = 3.4
+    #expect(M4ProTemperatureCatalog.controlTemperature { values[$0] } == 55)
+    values["Tg05"] = 97
+    #expect(M4ProTemperatureCatalog.controlTemperature { values[$0] } == 57)
+    values["Tp01"] = 85
+    #expect(M4ProTemperatureCatalog.controlTemperature { values[$0] } == 61)
+    #expect(M4ProTemperatureCatalog.controlTemperature { $0.hasPrefix("Tg") ? nil : values[$0] } == nil)
+    #expect(M4ProTemperatureCatalog.controlTemperature { $0.hasPrefix("Tg") ? values[$0] : nil } == nil)
+}
+
+@Test func curveTemperatureRequiresFreshCPUAndGPUAveragesAndIgnoresTheHotspot() {
+    let now = ContinuousClock.now
+    func average(_ id: SensorID, group: SensorGroup, value: Double?, age: Duration = .zero) -> Temperature {
+        Temperature(id: id, group: group,
+            reading: Reading(value, within: 5...125, at: .now, sampledAt: now - age, validity: .seconds(3)), format: "average")
+    }
+    let cpu = average(.cpuCoreAverage, group: .cpu, value: 52)
+    let gpu = average(.gpuClusterAverage, group: .gpu, value: 61)
+    let machine = Machine(model: "Fixture", chip: "Fixture", os: "Fixture")
+    let snapshot = Snapshot(machine: machine, temperatures: [cpu, gpu],
+        cpuHotspot: Reading(115, within: 5...125, at: .now), health: .live)
+    #expect(snapshot.curveTemperature(at: now) == 61)
+    let staleGPU = average(.gpuClusterAverage, group: .gpu, value: 61, age: .seconds(4))
+    #expect(Snapshot(machine: machine, temperatures: [cpu, staleGPU], health: .partial).curveTemperature(at: now) == nil)
+}

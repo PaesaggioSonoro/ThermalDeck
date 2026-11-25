@@ -16,26 +16,67 @@ struct ProfilesView: View {
                 }
             }
             Divider()
-            row("Quiet", "Unavailable", detail: "Safe quieter-than-system behavior has not been verified.", icon: "lock")
-            Divider()
-            row("Balanced", "Unavailable", detail: "Requires a verified minimum cooling speed under load.", icon: "lock")
-            Divider()
-            row("Performance", "Unavailable", detail: "A temperature-based boost still needs validation. Max Fans is available in Overview on supported Macs.", icon: "lock")
+            Text("All three curves start at \(model.temperature(CoolingPreset.startCelsius)) and 25% speed. Choose how steeply they ramp up.")
+                .font(.callout).foregroundStyle(.secondary)
+            ForEach(CoolingPreset.allCases) { preset in
+                HStack {
+                    row(preset.rawValue, model.coolingLabel == preset.rawValue ? "Active" : "",
+                        detail: "Full speed at \(model.temperature(preset.fullSpeedCelsius)).", icon: "fan")
+                    Button("Use \(preset.rawValue)") { model.activateCurve(preset.curve, name: preset.rawValue) }
+                        .disabled(!model.canSelectCurve)
+                }
+                Divider()
+            }
+            presetChart
+            LabeledContent("Control temperature", value: model.temperature(model.snapshot.curveTemperature()))
+            Text("Uses the higher of CPU Core Average and GPU Cluster Average. Both fans follow the same percentage; Quiet is the gentlest of these earlier-cooling curves.")
+                .font(.callout).foregroundStyle(.secondary)
             Divider()
             HStack(alignment: .center) {
-                row("Custom", model.demoCooling?.mode == .custom ? "Active in Demo" : "Offline preview",
-                    detail: "Design a curve with simulated inputs.", icon: "chart.xyaxis.line")
-                if let cooling = model.demoCooling {
-                    Button("Run Saved Curve in Demo", action: model.activateDemoCurve)
-                        .disabled(model.preferences.storedPercentCurve == nil || !cooling.canStart())
-                }
+                row("Custom", model.coolingLabel == "Custom" ? "Active" : "",
+                    detail: "Choose your own shared percentage curve.", icon: "chart.xyaxis.line")
+                Button("Use Saved Curve", action: model.activateDemoCurve)
+                    .disabled(model.preferences.storedPercentCurve == nil || !model.canSelectCurve)
                 Button(editing ? "Hide Editor" : "Edit Curve…") { editing.toggle() }
+            }
+            if let live = model.liveCooling, let message = live.availability.message {
+                HStack {
+                    Text(message).font(.callout).foregroundStyle(.secondary)
+                    if let title = live.availability.setupTitle {
+                        Button(title, action: live.setUp).disabled(live.preparingInstaller || live.needsRestoration)
+                    }
+                }
             }
             if let notice = model.demoCooling?.notice ?? model.liveCooling?.notice {
                 Text(notice).font(.caption).foregroundStyle(.secondary)
             }
         }
         if editing { CurveEditor(model: model) }
+    }
+
+    private var presetChart: some View {
+        Chart {
+            ForEach(CoolingPreset.allCases) { preset in
+                let points = [PercentCurvePoint(celsius: 35, percent: 0), .init(celsius: 45, percent: 0)] +
+                    preset.curve.points + [.init(celsius: 95, percent: 100)]
+                ForEach(points.indices, id: \.self) { index in
+                    let point = points[index]
+                    LineMark(x: .value("Temperature", model.preferences.unit.displayValue(point.celsius)),
+                             y: .value("Fan speed", point.percent))
+                        .foregroundStyle(by: .value("Profile", preset.rawValue))
+                    PointMark(x: .value("Temperature", model.preferences.unit.displayValue(point.celsius)),
+                              y: .value("Fan speed", point.percent))
+                        .foregroundStyle(by: .value("Profile", preset.rawValue))
+                }
+            }
+        }
+        .chartYScale(domain: 0...100)
+        .chartXScale(domain: model.preferences.unit.displayValue(35)...model.preferences.unit.displayValue(95))
+        .chartForegroundStyleScale(domain: CoolingPreset.allCases.map(\.rawValue), range: [Color.blue, .teal, .orange])
+        .chartXAxisLabel(model.preferences.unit.symbol)
+        .chartYAxisLabel("%")
+        .frame(height: 160)
+        .padding(.vertical, 8)
     }
 
     private func row(_ title: String, _ status: String, detail: String, icon: String) -> some View {
@@ -97,7 +138,7 @@ private struct CurveEditor: View {
         let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...1))
         let curve = try? PercentFanCurve(points: points)
         GroupBox("Shared fan curve") {
-            Text("Both fans use this percentage. 0% is stopped and 100% is each fan’s reported maximum.")
+            Text("Both fans use this percentage of their reported maximum. Below the first temperature, or at 0%, macOS controls cooling. Positive targets respect each fan’s minimum. At 90 °C average, the helper uses 100%.")
                 .font(.callout).foregroundStyle(.secondary)
             if let legacyNotice {
                 Text(legacyNotice).font(.callout).foregroundStyle(.secondary)
@@ -111,7 +152,7 @@ private struct CurveEditor: View {
                         PointMark(x: .value("Temperature", unit.displayValue(point.celsius)), y: .value("Fan speed (%)", point.percent))
                             .foregroundStyle(.teal)
                     }
-                    if let percent = curve.target(for: previewCelsius) {
+                    if let percent = curve.controlPercent(for: previewCelsius) {
                         RuleMark(x: .value("Simulated temperature", unit.displayValue(previewCelsius)))
                             .foregroundStyle(.secondary)
                             .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
@@ -133,7 +174,7 @@ private struct CurveEditor: View {
             Slider(value: $previewCelsius, in: 20...115, step: 1) {
                 Text("Simulated temperature")
             }
-            LabeledContent(model.temperature(previewCelsius), value: curve?.target(for: previewCelsius).map { $0.formatted(format) + "%" } ?? "—")
+            LabeledContent(model.temperature(previewCelsius), value: curve?.controlPercent(for: previewCelsius).map { $0.formatted(format) + "%" } ?? "—")
                 .monospacedDigit()
             Divider().padding(.vertical, 5)
             ForEach(Array(draft.enumerated()), id: \.element.id) { index, entry in

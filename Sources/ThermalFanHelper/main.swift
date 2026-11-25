@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import HardwareAccess
 import SystemConfiguration
+import ThermalCore
 
 private final class Helper: NSObject, NSXPCListenerDelegate, @unchecked Sendable {
     private let queue = DispatchQueue(label: "org.thermaldeck.fan-control")
@@ -46,7 +47,7 @@ private final class Helper: NSObject, NSXPCListenerDelegate, @unchecked Sendable
         return uid != 0 && SCDynamicStoreCopyConsoleUser(nil, &consoleUID, nil) != nil && uid == consoleUID
     }
 
-    enum Command: Sendable { case status, maximum, automatic }
+    enum Command: Sendable { case status, maximum, automatic, curve(Data) }
 
     func perform(_ command: Command, id: UUID, uid: uid_t, reply: @escaping @Sendable (Int) -> Void) {
         queue.async {
@@ -70,6 +71,11 @@ private final class Helper: NSObject, NSXPCListenerDelegate, @unchecked Sendable
         case .maximum:
             lastStoppedOwner = nil
             result = controller.start()
+        case .curve(let configuration):
+            guard configuration.count <= 4096,
+                  let curve = try? JSONDecoder().decode(PercentFanCurve.self, from: configuration) else { return .failed }
+            lastStoppedOwner = nil
+            result = controller.start(curve: curve)
         case .automatic:
             if lastStoppedOwner == id { lastStoppedOwner = nil }
             result = controller.restore()
@@ -132,6 +138,10 @@ private final class Session: NSObject, FanControlService {
 
     func automatic(reply: @escaping @Sendable (Int) -> Void) {
         helper.perform(.automatic, id: id, uid: uid, reply: reply)
+    }
+
+    func curve(_ configuration: Data, reply: @escaping @Sendable (Int) -> Void) {
+        helper.perform(.curve(configuration), id: id, uid: uid, reply: reply)
     }
 }
 

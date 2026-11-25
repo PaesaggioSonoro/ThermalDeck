@@ -37,11 +37,11 @@
 | **Live overview** | Prominent fan RPM readings, CPU and GPU peaks and averages, and a rolling temperature chart. |
 | **Focused sensor list** | 26 temperature entries on the tested M4 Pro Mac. Sort by name or temperature, group by zone, and choose which sensors to show. |
 | **Your menu bar** | Show up to two values alongside the app icon. Choose a sensor, the highest temperature, an individual fan, or the fastest fan. Toggle decimal temperatures. |
-| **Cooling controls** | Set both fans to maximum, restore Automatic, and install the local fan helper from inside the app. |
+| **Cooling controls** | Choose Quiet, Balanced, Performance, or a custom percentage curve. Temporarily use Max Fans and return to the previous curve. Install the local helper inside the app. |
 | **History and alerts** | Track up to four individual sensors, export CSV or JSON, and enable local notifications. Saved history is opt-in. |
 | **Native preferences** | Light, dark, and system appearance, Celsius or Fahrenheit, and dashboard polling down to 0.5 seconds. Background polling uses at least 1 second. |
 
-The curve editor supports shared percentage curves for both fans. Saved curves can be tested in Demo mode. Live control currently supports Maximum and Automatic.
+Both fans follow one shared percentage curve using the higher of CPU Core Average and GPU Cluster Average. The three presets start at 45 °C and 25%, reaching full speed at 85 °C (Quiet), 75 °C (Balanced), or 65 °C (Performance). Only their steepness differs. Custom curves use the same temperature source.
 
 ## Getting started
 
@@ -79,7 +79,7 @@ open -n dist/ThermalDeck.app --args --demo
 
 1. Open **Overview** and choose **Install Fan Helper**.
 2. Complete the setup in macOS Installer and authorize it as an administrator.
-3. Return to ThermalDeck and choose **Max Fans**. Use **Restore Automatic** to return cooling to macOS.
+3. Return to ThermalDeck and select a curve in **Profiles**, or choose **Max Fans** in Overview. Use **Use Automatic** to return cooling to macOS.
 
 After a rebuild changes the app's signature, **Update Fan Helper** installs the matching helper. Normal Quit requests a verified return to Automatic.
 
@@ -110,7 +110,7 @@ Monitoring data, preferences, and alerts stay on your Mac. Disk history is opt-i
 
 The project uses Swift 6, SwiftUI, AppKit, and Swift Charts. Swift Package Manager builds the app and its modules, with an Xcode project included for IDE use.
 
-The current build is ad-hoc signed. Graphical helper installation has been checked through the Installer review screen. End-to-end administrator installation, physical sleep/wake during an override, notification delivery, and login registration remain integration checks. The project status and release checklist track these items. [Project status](STATUS.md) · [Release checklist](docs/releases/distribution.md)
+The current build is ad-hoc signed. Graphical helper installation has been checked through the Installer review screen. The variable-speed curve path is covered by register-level and app tests; physical variable-speed verification with the updated helper remains pending. End-to-end administrator installation, physical sleep/wake during an override, notification delivery, and login registration remain integration checks. The project status and release checklist track these items. [Project status](STATUS.md) · [Release checklist](docs/releases/distribution.md)
 
 Bug reports, hardware compatibility reports, and focused pull requests are welcome. See the contribution guide for build instructions and the information to include in a report. [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
 

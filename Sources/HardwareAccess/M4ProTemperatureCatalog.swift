@@ -19,6 +19,26 @@ enum M4ProTemperatureCatalog {
         return diagnostics ? diagnosticEntries.merging(monitoredEntries) { _, monitored in monitored } : monitoredEntries
     }
 
+    // The helper samples the same curated banks and averages as the app, directly
+    // from hardware. It never accepts temperatures or RPM commands from the client.
+    static func controlTemperature(read: (String) -> Double?) -> Double? {
+        let date = Date()
+        let now = ContinuousClock.now
+        let temperatures = monitoredEntries.compactMap { key, entry -> Temperature? in
+            guard entry.group == .cpu || entry.group == .gpu else { return nil }
+            let value: Double?
+            if let alternate = entry.alternate {
+                value = Entry.activeValue(read(key)) ?? Entry.activeValue(read(alternate))
+            } else { value = read(key) }
+            return Temperature(id: .init(rawValue: key), label: entry.label, group: entry.group,
+                reading: Reading(value, within: 5...125, at: date, sampledAt: now), format: "SMC")
+        }
+        let averages = derivedTemperatures(from: temperatures, at: date, started: now, validity: .seconds(3))
+        guard let cpu = averages.first(where: { $0.id == .cpuCoreAverage })?.reading.freshValue(at: now),
+              let gpu = averages.first(where: { $0.id == .gpuClusterAverage })?.reading.freshValue(at: now) else { return nil }
+        return max(cpu, gpu)
+    }
+
     private static let monitoredEntries: [String: Entry] = {
         let existingKeys: Set = ["TB0T", "TW0P", "Tp1j", "Tp1n", "Tp1t", "Tp1w", "Tp1z",
                                  "Tp22", "Tp25", "Tp28", "Tp2B", "Tp2E"]

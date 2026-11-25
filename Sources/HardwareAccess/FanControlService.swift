@@ -3,7 +3,7 @@ import Foundation
 import Security
 
 public enum FanControlResult: Int, Sendable {
-    case automatic, maximum, external, unavailable, unsupported, busy, failed, stopped, unconfirmed, thermalPressure
+    case automatic, maximum, external, unavailable, unsupported, busy, failed, stopped, unconfirmed, thermalPressure, curve
 }
 
 @objc(TDFanControlService)
@@ -11,6 +11,7 @@ public protocol FanControlService {
     func status(reply: @escaping @Sendable (Int) -> Void)
     func maximum(reply: @escaping @Sendable (Int) -> Void)
     func automatic(reply: @escaping @Sendable (Int) -> Void)
+    func curve(_ configuration: Data, reply: @escaping @Sendable (Int) -> Void)
 }
 
 public enum FanControlServiceIdentity {
