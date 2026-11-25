@@ -23,6 +23,7 @@ public actor AppleSMCSource: TelemetrySource {
     private let temperatureCatalog: [String: M4ProTemperatureCatalog.Entry]
     private var connection: SMCConnection?
     private var sensors: [Sensor] = []
+    private var parkedReadings = ParkedTemperatureReadings()
     private var hidTemperatures: HIDTemperatures?
     private var nextDiscovery: ContinuousClock.Instant = .now
     private static let log = Logger(subsystem: "org.thermaldeck.local", category: "hardware")
@@ -45,6 +46,7 @@ public actor AppleSMCSource: TelemetrySource {
     public func reset() {
         connection = nil
         sensors.removeAll()
+        parkedReadings = ParkedTemperatureReadings()
         hidTemperatures = nil
         nextDiscovery = .now
     }
@@ -87,10 +89,10 @@ public actor AppleSMCSource: TelemetrySource {
             } else {
                 value = primary
             }
+            let reading = Reading(value, within: range, at: date, sampledAt: started, validity: validity)
+            let lastKnown = sensor.canPark ? parkedReadings.update(sensor.id, with: reading, at: started) : nil
             return Temperature(id: sensor.id, label: sensor.label, group: sensor.group,
-                        reading: Reading(value, within: range,
-                                         at: date, sampledAt: started, validity: validity),
-                        format: sensor.format)
+                               reading: reading, format: sensor.format, lastKnownReading: lastKnown)
         }
         let temperatures = smcTemperatures +
             M4ProTemperatureCatalog.derivedTemperatures(from: smcTemperatures, at: date, started: started, validity: validity) +

@@ -42,7 +42,11 @@ struct SensorView: View {
     }
 
     private func sensorRow(_ sensor: Temperature) -> some View {
-        let temperature = sensor.reading.freshValue()
+        let temperature = sensor.displayValue()
+        let lastMeasured = sensor.reading.freshValue() == nil ? sensor.displayReading()?.timestamp : nil
+        let detail = lastMeasured.map {
+            "Last measured at \($0.formatted(date: .omitted, time: .standard)). Waiting for a new sensor reading."
+        }
         return HStack(spacing: 12) {
             sensorIcon(sensor.group)
             Text(sensor.displayName)
@@ -50,7 +54,9 @@ struct SensorView: View {
             Text(model.temperature(temperature))
                 .monospacedDigit()
                 .frame(minWidth: 82, alignment: .trailing)
-                .accessibilityLabel(temperature == nil ? "Unavailable" : model.temperature(temperature))
+                .help(detail ?? (temperature == nil ? "Waiting for a valid sensor reading" : "Latest temperature measurement"))
+                .accessibilityLabel(temperature == nil ? "Unavailable" :
+                                    model.temperature(temperature) + (detail.map { ", " + $0 } ?? ""))
         }
         .accessibilityElement(children: .combine)
         .padding(.vertical, 5)

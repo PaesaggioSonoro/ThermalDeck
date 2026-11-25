@@ -74,15 +74,29 @@ public struct Temperature: Identifiable, Sendable {
     public let label: String
     public let group: SensorGroup
     public let reading: Reading
+    public let lastKnownReading: Reading?
     public let format: String
     public var displayName: String { label == id.rawValue ? "Unnamed temperature sensor" : label }
 
-    public init(id: SensorID, label: String? = nil, group: SensorGroup, reading: Reading, format: String) {
+    public init(id: SensorID, label: String? = nil, group: SensorGroup, reading: Reading, format: String,
+                lastKnownReading: Reading? = nil) {
         self.id = id
         self.label = label ?? id.rawValue
         self.group = group
         self.reading = reading
+        self.lastKnownReading = lastKnownReading
         self.format = format
+    }
+
+    // A parked sensor may keep its last measurement on screen without making it
+    // fresh telemetry. Stop displaying it if the polling snapshot itself expires.
+    public func displayReading(at now: ContinuousClock.Instant = .now) -> Reading? {
+        guard !reading.hasExpired(at: now) else { return nil }
+        return reading.freshValue(at: now) != nil ? reading : lastKnownReading
+    }
+
+    public func displayValue(at now: ContinuousClock.Instant = .now) -> Double? {
+        displayReading(at: now)?.value
     }
 }
 

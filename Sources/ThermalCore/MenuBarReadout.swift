@@ -32,7 +32,9 @@ public enum MenuBarReadout: Hashable, Codable, Sendable {
         in snapshot: Snapshot, hiding hidden: Set<SensorID> = [], at now: ContinuousClock.Instant = .now
     ) -> Double? {
         if isFanSpeed { return fanSource(in: snapshot, at: now)?.speed.freshValue(at: now) }
-        return temperatureSensor(in: snapshot, hiding: hidden, at: now)?.reading.freshValue(at: now)
+        let sensor = temperatureSensor(in: snapshot, hiding: hidden, at: now)
+        if case .sensor = self { return sensor?.displayValue(at: now) }
+        return sensor?.reading.freshValue(at: now)
     }
 
     public func fanSource(in snapshot: Snapshot, at now: ContinuousClock.Instant = .now) -> Fan? {

@@ -241,8 +241,11 @@ final class AppModel {
         let sensor = readout.temperatureSensor(in: snapshot, hiding: preferences.sensorPresentation.hiddenSensors, at: now)
         let name = sensor?.displayName ?? title
         let label = title == name ? title : title + " · " + name
-        return label + "  " + temperature(sensor?.reading.freshValue(at: now), unitSeparator: " ",
-                                         showDecimals: preferences.menuBarTemperatureDecimals)
+        let lastMeasured = sensor?.reading.freshValue(at: now) == nil ? sensor?.displayReading(at: now)?.timestamp : nil
+        let detail = lastMeasured.map { " · Last measured at \($0.formatted(date: .omitted, time: .standard))" } ?? ""
+        return label + "  " + temperature(readout.value(in: snapshot, hiding: preferences.sensorPresentation.hiddenSensors,
+                                                      at: now), unitSeparator: " ",
+                                         showDecimals: preferences.menuBarTemperatureDecimals) + detail
     }
 
     private func accept(_ sample: Snapshot, expires: ContinuousClock.Instant) {

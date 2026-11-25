@@ -25,3 +25,4 @@
 | TD-20 | Group menu bar choices and revise Overview | Both slots support grouped sensor and fan readings. Overview prioritizes RPM and compares CPU and GPU peaks and averages. |
 | TD-21 | Install the local fan helper from Overview | Package verified and native Installer review tested. Administrator installation through this flow remains to be verified. |
 | TD-22 | Refresh the project README | App icon, platform and CI badges, Overview screenshot, feature summary, and source/helper setup instructions added. Links, assets, and rendered presentation checked. |
+| TD-23 | Keep performance-core temperatures visible during parked sensor gaps | Retain each core's last valid measurement for Sensors and individual menu bar readouts. Preserve its measurement time, exclude held values from fresh telemetry, and clear the cache after sleep/restart. Regression tests cover gaps, bank recovery and expiry. |

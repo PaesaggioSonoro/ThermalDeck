@@ -23,8 +23,8 @@ public struct SensorPresentation: Codable, Equatable, Sendable {
     ) -> [Section] {
         let visible = sensors.filter { !hiddenSensors.contains($0.id) }.sorted { left, right in
             if sort == .temperature {
-                let lhs = left.reading.freshValue(at: now) ?? -.infinity
-                let rhs = right.reading.freshValue(at: now) ?? -.infinity
+                let lhs = left.displayValue(at: now) ?? -.infinity
+                let rhs = right.displayValue(at: now) ?? -.infinity
                 if lhs != rhs { return lhs > rhs }
             }
             return Self.byName(left, right)
