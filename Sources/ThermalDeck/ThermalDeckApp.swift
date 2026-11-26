@@ -9,7 +9,6 @@ struct ThermalDeckApp: App {
     @State private var model = AppModel(source:
         CommandLine.arguments.contains("--demo") ? DemoSource() : AppleSMCSource())
     @Environment(\.openWindow) private var openWindow
-    @Environment(\.openSettings) private var openSettings
 
     static var displayName: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "ThermalDeck"
@@ -20,14 +19,11 @@ struct ThermalDeckApp: App {
             Dashboard(model: model)
                 .preferredColorScheme(model.preferences.appearance.colorScheme)
                 .frame(minWidth: 680, minHeight: 450)
-                .background(DashboardVisibility(change: model.dashboardVisible))
+                .background(DashboardVisibility(change: model.dashboardVisible, windowAttached: appDelegate.trackDashboard))
                 .onAppear {
                     appDelegate.installMenuBar(model: model, showDashboard: { [openWindow] in
                         openWindow(id: "dashboard")
                         NSApp.activate()
-                    }, showSettings: { [openSettings] in
-                        NSApp.activate()
-                        openSettings()
                     })
                 }
         }
@@ -47,6 +43,7 @@ struct ThermalDeckApp: App {
     }
 
     private func showDashboard() {
+        AppPresentationController.prepareForWindow()
         openWindow(id: "dashboard")
         NSApp.activate()
     }

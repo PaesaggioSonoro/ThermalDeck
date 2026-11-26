@@ -58,6 +58,22 @@ import ThermalCore
     #expect(MenuBarReadout.highestTemperature.value(in: snapshot, at: now.advanced(by: .seconds(30))) == nil)
 }
 
+@Test func dockVisibilityPreferencePreservesOlderSettingsAndRoundTrips() throws {
+    var preferences = Preferences()
+    preferences.unit = .fahrenheit
+    preferences.showIconInDock = false
+    let data = try JSONEncoder().encode(preferences)
+    let restored = try JSONDecoder().decode(Preferences.self, from: data)
+    #expect(!restored.showIconInDock)
+    #expect(restored.unit == .fahrenheit)
+
+    var legacy = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    legacy.removeValue(forKey: "savedShowIconInDock")
+    let migrated = try JSONDecoder().decode(Preferences.self, from: JSONSerialization.data(withJSONObject: legacy))
+    #expect(migrated.showIconInDock)
+    #expect(migrated.unit == .fahrenheit)
+}
+
 @Test func fastestMenuBarFanUsesFreshMeasuredSpeedAndAcceptsStoppedFans() {
     let now = ContinuousClock.now
     func fan(_ index: Int, rpm: Double, age: Duration = .zero, validity: Duration = .seconds(10)) -> Fan {

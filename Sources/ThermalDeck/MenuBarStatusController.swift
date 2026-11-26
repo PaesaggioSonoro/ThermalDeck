@@ -1,18 +1,19 @@
 import AppKit
 import Observation
+import ThermalCore
 
 @MainActor
 final class MenuBarStatusController: NSObject, NSMenuDelegate {
     private let model: AppModel
     private let item: NSStatusItem
     private let showDashboard: () -> Void
-    private let showSettings: () -> Void
+    private let bringOpenWindowForward: () -> Void
     private var displayedValues: [String]?
 
-    init(model: AppModel, showDashboard: @escaping () -> Void, showSettings: @escaping () -> Void) {
+    init(model: AppModel, showDashboard: @escaping () -> Void, bringOpenWindowForward: @escaping () -> Void) {
         self.model = model
         self.showDashboard = showDashboard
-        self.showSettings = showSettings
+        self.bringOpenWindowForward = bringOpenWindowForward
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
         let menu = NSMenu()
@@ -36,41 +37,64 @@ final class MenuBarStatusController: NSObject, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        Self.populate(menu, model: model, target: self)
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        bringOpenWindowForward()
+    }
+
+    static func populate(_ menu: NSMenu, model: AppModel, target: AnyObject?) {
         menu.removeAllItems()
-        if model.snapshot.simulated { addInformation("Simulation", to: menu) }
-        addInformation(model.snapshot.health.label, to: menu)
-        for readout in model.preferences.menuBar.readouts {
-            addInformation(model.menuBarDescription(readout), to: menu)
+        menu.autoenablesItems = false
+        addCommand("Show ThermalDeck", action: #selector(openDashboard), target: target, to: menu)
+        menu.addItem(.separator())
+
+        let profiles = NSMenu(title: "Profiles")
+        profiles.autoenablesItems = false
+        for name in ["Automatic"] + CoolingPreset.allCases.map(\.rawValue) + ["Custom"] {
+            let enabled = name == "Automatic" ? (model.canUseAutomaticCooling || model.coolingLabel == "Automatic") :
+                (model.canSelectCurve && (name != "Custom" || model.preferences.storedPercentCurve != nil))
+            let row = addCommand(name, action: #selector(selectProfile(_:)), enabled: enabled, target: target, to: profiles)
+            row.representedObject = name
+            row.state = model.coolingLabel == name ? .on : .off
         }
+        let profileRow = NSMenuItem(title: "Profiles", action: nil, keyEquivalent: "")
+        profileRow.submenu = profiles
+        menu.addItem(profileRow)
+
+        let maximumActive = model.demoCooling?.previousMode != nil || model.liveCooling?.state == .maximum
+        let canToggleMaximum = maximumActive ? (model.demoCooling != nil || model.liveCooling?.canToggle == true) : model.canStartMaximumFans
+        let maximum = addCommand("Max Speed", action: #selector(maxFans), enabled: canToggleMaximum, target: target, to: menu)
+        maximum.state = maximumActive ? .on : .off
+        maximum.toolTip = model.maximumRestoreTitle
         menu.addItem(.separator())
-        addInformation("Cooling: " + model.coolingLabel, to: menu)
-        addCommand("Use Automatic", action: #selector(useAutomatic), enabled: model.canUseAutomaticCooling, to: menu)
-        addCommand("Max Fans", action: #selector(maxFans), enabled: model.canStartMaximumFans, to: menu)
-        menu.addItem(.separator())
-        addCommand("Open Dashboard", action: #selector(openDashboard), to: menu)
-        addCommand("Settings…", action: #selector(openSettings), to: menu)
-        menu.addItem(.separator())
-        addCommand("Quit " + ThermalDeckApp.displayName, action: #selector(quit), to: menu)
+        addCommand("Quit", action: #selector(quit), target: target, to: menu)
     }
 
-    private func addInformation(_ title: String, to menu: NSMenu) {
-        let row = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        row.isEnabled = false
-        menu.addItem(row)
-    }
-
-    private func addCommand(_ title: String, action: Selector, enabled: Bool = true, to menu: NSMenu) {
+    @discardableResult
+    private static func addCommand(_ title: String, action: Selector, enabled: Bool = true,
+                                   target: AnyObject?, to menu: NSMenu) -> NSMenuItem {
         let row = NSMenuItem(title: title, action: action, keyEquivalent: "")
-        row.target = self
+        row.target = target
         row.isEnabled = enabled
         menu.addItem(row)
+        return row
     }
 
     @objc private func openDashboard() { showDashboard() }
-    @objc private func useAutomatic() { model.useAutomaticCooling() }
-    @objc private func maxFans() {
-        if model.canStartMaximumFans { model.toggleMaximumFans() }
+    @objc private func selectProfile(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String else { return }
+        if name == "Automatic" { model.useAutomaticCooling() }
+        else if name == "Custom" {
+            guard model.canSelectCurve else { return }
+            model.activateDemoCurve()
+        } else if let preset = CoolingPreset(rawValue: name), model.canSelectCurve {
+            model.activateCurve(preset.curve, name: preset.rawValue)
+        }
     }
-    @objc private func openSettings() { showSettings() }
+    @objc private func maxFans() {
+        if model.canStartMaximumFans || model.maximumRestoreTitle != nil { model.toggleMaximumFans() }
+    }
     @objc private func quit() { NSApp.terminate(nil) }
 }

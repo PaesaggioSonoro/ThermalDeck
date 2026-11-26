@@ -9,6 +9,9 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section("General") {
+                Toggle("Show icon in dock", isOn: $model.preferences.showIconInDock)
+                Text("The Dock icon stays visible while a window is open.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Picker("Temperature unit", selection: $model.preferences.unit) {
                     ForEach(TemperatureUnit.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }

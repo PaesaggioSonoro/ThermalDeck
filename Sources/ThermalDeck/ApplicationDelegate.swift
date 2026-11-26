@@ -4,13 +4,24 @@ import UserNotifications
 @MainActor
 final class ApplicationDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var menuBar: MenuBarStatusController?
+    private var presentation: AppPresentationController?
+    private weak var dashboardWindow: NSWindow?
     private weak var model: AppModel?
     private var restoringForQuit = false
 
-    func installMenuBar(model: AppModel, showDashboard: @escaping () -> Void, showSettings: @escaping () -> Void) {
+    func trackDashboard(_ window: NSWindow) {
+        dashboardWindow = window
+        presentation?.dashboard = window
+        AppPresentationController.prepareForWindow()
+    }
+
+    func installMenuBar(model: AppModel, showDashboard: @escaping () -> Void) {
         guard menuBar == nil else { return }
         self.model = model
-        menuBar = MenuBarStatusController(model: model, showDashboard: showDashboard, showSettings: showSettings)
+        let presentation = AppPresentationController(model: model, dashboard: dashboardWindow, openDashboard: showDashboard)
+        self.presentation = presentation
+        menuBar = MenuBarStatusController(model: model, showDashboard: presentation.showDashboard,
+                                          bringOpenWindowForward: presentation.bringOpenWindowForward)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

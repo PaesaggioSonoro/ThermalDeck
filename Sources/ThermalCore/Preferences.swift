@@ -50,6 +50,7 @@ public struct Preferences: Codable, Equatable, Sendable {
     private var savedSensorPresentation: SensorPresentation?
     private var savedMenuBar: MenuBarSelection?
     private var savedMenuBarTemperatureDecimals: Bool?
+    private var savedShowIconInDock: Bool?
     public var storedPercentCurve: PercentFanCurve?
     private var savedHistorySensors: [SensorID]?
 
@@ -79,6 +80,11 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var menuBarTemperatureDecimals: Bool {
         get { savedMenuBarTemperatureDecimals ?? true }
         set { savedMenuBarTemperatureDecimals = newValue }
+    }
+
+    public var showIconInDock: Bool {
+        get { savedShowIconInDock ?? true }
+        set { savedShowIconInDock = newValue }
     }
 
     public var historySensors: [SensorID] { savedHistorySensors ?? [] }
