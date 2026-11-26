@@ -10,6 +10,8 @@ History records mapped peaks and measured fan speeds. Enable Battery or Targets 
 
 Choose Menu Bar in the sidebar to show up to two live values. The choices for both slots are grouped under General, CPU, GPU, System and Fans. General includes Highest temperature and Fastest fan. To monitor an individual fan, select it under Fans. Automatic temperature choices use visible Sensors rows and show the source in the dropdown. Turn off Show temperature decimals to display whole degrees. The monochrome logo appears to the left of one reading and between two readings. Select None for the first value to clear both readings and show the logo by itself. macOS decides which status items fit in the available space.
 
+Closing the dashboard with the red close button or Command-W keeps ThermalDeck running in the menu bar. Monitoring and the selected cooling mode continue. Choose Open Dashboard in the menu bar dropdown to reopen the window. Use Quit ThermalDeck or Command-Q to exit and return fans to Automatic.
+
 Open Settings with the gear beside the Mac model to choose Celsius or Fahrenheit and a dashboard interval. A visible, active dashboard can poll every 0.5 seconds. Background polling uses an interval of at least 1 second. Local alerts require opt-in and macOS notification permission. A high-temperature notification threshold is a personal setting. Alert policy uses the available mapped CPU/GPU peak, a cooldown and hysteresis.
 
 Automatic leaves cooling to macOS. In Profiles, Quiet starts at 70 °C and reaches full speed at 95 °C. Balanced uses 65–90 °C, and Performance uses 60–85 °C. Each starts at 25% of each fan's maximum, then ramps linearly to 100% over 25 °C. Performance starts cooling first; Quiet starts last.

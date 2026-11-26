@@ -17,6 +17,11 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, UNUserNotifica
         UNUserNotificationCenter.current().delegate = self
     }
 
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        // Monitoring and fan control belong to the app, not the dashboard window.
+        false
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         model?.restoreAutomaticCooling()
         guard let cooling = model?.liveCooling, cooling.needsRestoration else { return .terminateNow }
