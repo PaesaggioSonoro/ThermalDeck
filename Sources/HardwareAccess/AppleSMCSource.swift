@@ -79,7 +79,11 @@ public actor AppleSMCSource: TelemetrySource {
             Self.log.info("Discovered \(self.sensors.count, privacy: .public) temperature keys")
         }
 
-        let smcTemperatures = sensors.map { sensor in
+        // Keep the non-Sendable connection on this actor. Older Swift 6
+        // compilers infer a different isolation region for collection closures.
+        var smcTemperatures: [Temperature] = []
+        smcTemperatures.reserveCapacity(sensors.count)
+        for sensor in sensors {
             let range = sensor.group == .other ? 1...125 : Self.temperatureRange
             let primary = connection.number(sensor.key, formats: Self.thermalFormats)
             let value: Double?
@@ -91,8 +95,8 @@ public actor AppleSMCSource: TelemetrySource {
             }
             let reading = Reading(value, within: range, at: date, sampledAt: started, validity: validity)
             let lastKnown = sensor.canPark ? parkedReadings.update(sensor.id, with: reading, at: started) : nil
-            return Temperature(id: sensor.id, label: sensor.label, group: sensor.group,
-                               reading: reading, format: sensor.format, lastKnownReading: lastKnown)
+            smcTemperatures.append(Temperature(id: sensor.id, label: sensor.label, group: sensor.group,
+                               reading: reading, format: sensor.format, lastKnownReading: lastKnown))
         }
         let temperatures = smcTemperatures +
             M4ProTemperatureCatalog.derivedTemperatures(from: smcTemperatures, at: date, started: started, validity: validity) +
@@ -102,8 +106,9 @@ public actor AppleSMCSource: TelemetrySource {
             Reading(connection.number("TCMz", formats: Self.thermalFormats), within: Self.temperatureRange,
                     at: date, sampledAt: started, validity: validity)
         let fanCount = connection.number("FNum", formats: Self.integerFormats).flatMap(Self.validFanCount)
-        let fans = (0..<(fanCount ?? 0)).map {
-            readFan($0, connection: connection, at: date, started: started, validity: validity)
+        var fans: [Fan] = []
+        for index in 0..<(fanCount ?? 0) {
+            fans.append(readFan(index, connection: connection, at: date, started: started, validity: validity))
         }
         let hasTemperature = temperatures.contains { $0.group != .other && $0.reading.freshValue() != nil }
         let missingSMC = zip(sensors, smcTemperatures).contains { sensor, temperature in
@@ -169,19 +174,24 @@ public actor AppleSMCSource: TelemetrySource {
         let alternateKeys = Set(temperatureCatalog.values.compactMap { $0.alternate.flatMap(SMCCodec.fourCC) })
         let keys = Set(catalog).subtracting(alternateKeys).union(temperatureCatalog.keys.compactMap(SMCCodec.fourCC))
 
-        return keys.compactMap { key in
-            guard let name = SMCCodec.name(key), name.hasPrefix("T") else { return nil }
+        var discovered: [Sensor] = []
+        for key in keys {
+            guard let name = SMCCodec.name(key), name.hasPrefix("T") else { continue }
             let entry = temperatureCatalog[name]
             let alternate = entry?.alternate.flatMap(SMCCodec.fourCC)
-            let info = connection.describe(key) ?? alternate.flatMap(connection.describe)
-            guard let info, Self.thermalFormats.contains(info.format) else { return nil }
+            let info: SMCConnection.Metadata?
+            if let primary = connection.describe(key) { info = primary }
+            else if let alternate { info = connection.describe(alternate) }
+            else { info = nil }
+            guard let info, Self.thermalFormats.contains(info.format) else { continue }
             if entry == nil {
                 guard let value = connection.number(key, formats: Self.thermalFormats),
-                      (1...125).contains(value) else { return nil }
+                      (1...125).contains(value) else { continue }
             }
-            return Sensor(key: key, id: SensorID(rawValue: name), group: entry?.group ?? .other,
-                          format: info.format, label: entry?.label, canPark: entry?.canPark ?? false, alternate: alternate)
-        }.sorted { $0.id.rawValue < $1.id.rawValue }
+            discovered.append(Sensor(key: key, id: SensorID(rawValue: name), group: entry?.group ?? .other,
+                          format: info.format, label: entry?.label, canPark: entry?.canPark ?? false, alternate: alternate))
+        }
+        return discovered.sorted { $0.id.rawValue < $1.id.rawValue }
     }
 
     private nonisolated static func sysctlString(_ name: String) -> String? {

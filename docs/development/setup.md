@@ -18,3 +18,5 @@ The bundle script accepts CONFIGURATION, DISPLAY_NAME, BUNDLE_IDENTIFIER, and OU
 For Terminal setup, quit the app and run `sudo /bin/bash Scripts/install-local-fan-helper.sh install dist/ThermalDeck.app`. Use `/bin/bash Scripts/install-local-fan-helper.sh check dist/ThermalDeck.app` to validate the bundle and generate a temporary service configuration. See the [README](../../README.md) for removal.
 
 See [compatibility](../hardware/compatibility.md) and [fan safety](../safety/fan-control.md) before recording hardware claims.
+
+For hosted compiler failures and toolchain differences, see [GitHub checks](ci.md).
