@@ -20,17 +20,32 @@ import ThermalCore
     }
 }
 
-@Test func curveResponseRisesImmediatelySmoothsDeclinesAndUsesAverageEmergencySpeed() throws {
+@Test func curveResponseRisesImmediatelySmoothsDeclinesAndHonorsTheFinalPercentage() throws {
     let now = ContinuousClock.now
-    let curve = try PercentFanCurve(points: [.init(celsius: 45, percent: 25), .init(celsius: 110, percent: 60)])
+    let curve = try PercentFanCurve(points: [.init(celsius: 45, percent: 25), .init(celsius: 85, percent: 75)])
     #expect(curve.controlPercent(for: 30) == 0)
-    #expect(curve.controlPercent(for: 90) == 100)
+    #expect(curve.controlPercent(for: 90) == 75)
+    #expect(curve.controlPercent(for: 100) == 75)
+    #expect(curve.controlPercent(for: 125) == 75)
     var response = LiveCurveResponse()
     #expect(response.step(curve: curve, celsius: 45, at: now) == 25)
-    #expect(response.step(curve: curve, celsius: 90, at: now + .seconds(1)) == 100)
-    #expect(response.step(curve: curve, celsius: 50, at: now + .seconds(2)) == 90)
+    #expect(response.step(curve: curve, celsius: 90, at: now + .seconds(1)) == 75)
+    #expect(response.step(curve: curve, celsius: 50, at: now + .seconds(2)) == 65)
     #expect(response.step(curve: curve, celsius: nil, at: now + .seconds(3)) == nil)
     #expect(response.step(curve: curve, celsius: .nan, at: now + .seconds(4)) == nil)
+}
+
+@Test func curvePlotIncludesZeroBeforeActivationAndTheConstantTailThrough100Degrees() throws {
+    let curve = try PercentFanCurve(points: [.init(celsius: 45, percent: 0), .init(celsius: 65, percent: 50),
+                                            .init(celsius: 85, percent: 75)])
+    let plotted = curve.controlPoints(in: 20...100)
+    #expect(plotted.map(\.celsius) == [20, 45, 65, 85, 100])
+    #expect(plotted.map(\.percent) == [0, 0, 50, 75, 75])
+    #expect(curve.controlPoints(in: 90...100).map(\.percent) == [75, 75])
+    #expect(curve.controlPoints(in: 20...40).map(\.percent) == [0, 0])
+    let preset = CoolingPreset.balanced.curve
+    #expect(preset.controlPoints(in: 20...100).filter { $0.celsius == 45 }.map(\.percent) == [0, 25])
+    #expect(preset.points.count == 2)
 }
 
 @Test func helperControlTemperatureUsesBothCuratedAveragesAndNeverHotspotOrParkedValues() {

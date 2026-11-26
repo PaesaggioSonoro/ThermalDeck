@@ -235,3 +235,16 @@ private final class FanRegisters: MaximumFanRegisters {
     #expect(control.status() == .failed)
     #expect(registers.flag == 0)
 }
+
+@Test func liveCustomCurveKeepsItsFinalPercentageAboveNinetyDegrees() throws {
+    let registers = FanRegisters()
+    let control = registers.controller()
+    let curve = try PercentFanCurve(points: [.init(celsius: 45, percent: 25), .init(celsius: 85, percent: 75)])
+    #expect(control.start(curve: curve) == .curve)
+    for temperature in [85.0, 90, 95, 100] {
+        registers.curveTemperature = temperature
+        #expect(control.status() == .curve)
+        #expect(zip(registers.targets, registers.maxima).allSatisfy { abs($0 - $1 * 0.75) <= 1 })
+    }
+    #expect(control.restore() == .automatic)
+}

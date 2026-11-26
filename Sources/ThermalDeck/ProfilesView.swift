@@ -5,6 +5,7 @@ import ThermalCore
 struct ProfilesView: View {
     let model: AppModel
     @State private var editing = false
+    @State private var hoveredPresetX: Double?
 
     var body: some View {
         GroupBox("Cooling profiles") {
@@ -55,27 +56,47 @@ struct ProfilesView: View {
     }
 
     private var presetChart: some View {
-        Chart {
+        let unit = model.preferences.unit
+        let palette: [Color] = [.blue, .teal, .orange]
+        return Chart {
             ForEach(CoolingPreset.allCases) { preset in
-                let points = [PercentCurvePoint(celsius: 35, percent: 0), .init(celsius: 45, percent: 0)] +
-                    preset.curve.points + [.init(celsius: 95, percent: 100)]
+                let points = preset.curve.controlPoints(in: 20...100)
                 ForEach(points.indices, id: \.self) { index in
                     let point = points[index]
-                    LineMark(x: .value("Temperature", model.preferences.unit.displayValue(point.celsius)),
+                    LineMark(x: .value("Temperature", unit.displayValue(point.celsius)),
                              y: .value("Fan speed", point.percent))
                         .foregroundStyle(by: .value("Profile", preset.rawValue))
-                    PointMark(x: .value("Temperature", model.preferences.unit.displayValue(point.celsius)),
+                }
+                ForEach(preset.curve.points.indices, id: \.self) { index in
+                    let point = preset.curve.points[index]
+                    PointMark(x: .value("Temperature", unit.displayValue(point.celsius)),
                               y: .value("Fan speed", point.percent))
                         .foregroundStyle(by: .value("Profile", preset.rawValue))
                 }
             }
+            if let hoveredPresetX {
+                let celsius = unit.celsiusValue(hoveredPresetX)
+                RuleMark(x: .value("Temperature", hoveredPresetX))
+                    .foregroundStyle(.secondary)
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    .annotation(position: .top, alignment: .leading,
+                                overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                        ChartInspection(title: model.temperature(celsius), rows: CoolingPreset.allCases.enumerated().map { index, preset in
+                            .init(label: preset.rawValue,
+                                  value: (preset.curve.controlPercent(for: celsius) ?? 0).formatted(.number.precision(.fractionLength(0...1))) + "%",
+                                  color: palette[index])
+                        })
+                    }
+            }
         }
         .chartYScale(domain: 0...100)
-        .chartXScale(domain: model.preferences.unit.displayValue(35)...model.preferences.unit.displayValue(95))
-        .chartForegroundStyleScale(domain: CoolingPreset.allCases.map(\.rawValue), range: [Color.blue, .teal, .orange])
-        .chartXAxisLabel(model.preferences.unit.symbol)
+        .curveTemperatureAxis(unit)
+        .chartForegroundStyleScale(domain: CoolingPreset.allCases.map(\.rawValue), range: palette)
+        .chartXAxisLabel(unit.symbol)
         .chartYAxisLabel("%")
-        .frame(height: 160)
+        .chartPointerSelection($hoveredPresetX)
+        .onChange(of: unit) { hoveredPresetX = nil }
+        .frame(height: 260)
         .padding(.vertical, 8)
     }
 
@@ -108,6 +129,7 @@ private struct CurveEditor: View {
 
     @State private var draft: [DraftPoint]
     @State private var selectedX: Double?
+    @State private var hoveredX: Double?
     @State private var previewCelsius = 65.0
     private let legacyNotice: String?
 
@@ -137,41 +159,57 @@ private struct CurveEditor: View {
         let unit = model.preferences.unit
         let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...1))
         let curve = try? PercentFanCurve(points: points)
+        let inspectedCelsius = hoveredX.map(unit.celsiusValue) ?? previewCelsius
         GroupBox("Shared fan curve") {
-            Text("Both fans use this percentage of their reported maximum. Below the first temperature, or at 0%, macOS controls cooling. Positive targets respect each fan’s minimum. At 90 °C average, the helper uses 100%.")
+            Text("Both fans use this percentage of their reported maximum. Below the first temperature, or at 0%, macOS controls cooling. Positive targets respect each fan’s minimum. Beyond the last point, the requested percentage stays constant.")
                 .font(.callout).foregroundStyle(.secondary)
             if let legacyNotice {
                 Text(legacyNotice).font(.callout).foregroundStyle(.secondary)
             }
             Chart {
                 if let curve {
-                    ForEach(curve.points.indices, id: \.self) { index in
-                        let point = curve.points[index]
+                    let plotted = curve.controlPoints(in: 20...100)
+                    ForEach(plotted.indices, id: \.self) { index in
+                        let point = plotted[index]
                         LineMark(x: .value("Temperature", unit.displayValue(point.celsius)), y: .value("Fan speed (%)", point.percent))
                             .foregroundStyle(.teal)
-                        PointMark(x: .value("Temperature", unit.displayValue(point.celsius)), y: .value("Fan speed (%)", point.percent))
-                            .foregroundStyle(.teal)
                     }
-                    if let percent = curve.controlPercent(for: previewCelsius) {
-                        RuleMark(x: .value("Simulated temperature", unit.displayValue(previewCelsius)))
+                    ForEach(curve.points.indices, id: \.self) { index in
+                        let point = curve.points[index]
+                        if (20...100).contains(point.celsius) {
+                            PointMark(x: .value("Temperature", unit.displayValue(point.celsius)), y: .value("Fan speed (%)", point.percent))
+                                .foregroundStyle(.teal)
+                        }
+                    }
+                    if let percent = curve.controlPercent(for: inspectedCelsius) {
+                        RuleMark(x: .value("Temperature", unit.displayValue(inspectedCelsius)))
                             .foregroundStyle(.secondary)
                             .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                        PointMark(x: .value("Temperature", unit.displayValue(previewCelsius)), y: .value("Fan speed (%)", percent))
+                            .annotation(position: .top, alignment: .leading,
+                                        overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                                if hoveredX != nil {
+                                    ChartInspection(title: model.temperature(inspectedCelsius), rows: [
+                                        .init(label: "Fan speed", value: percent.formatted(format) + "%", color: .teal)
+                                    ])
+                                }
+                            }
+                        PointMark(x: .value("Temperature", unit.displayValue(inspectedCelsius)), y: .value("Fan speed (%)", percent))
                             .foregroundStyle(.orange)
                             .symbolSize(65)
                     }
                 }
             }
-            .chartXSelection(value: $selectedX)
-            .chartXScale(domain: unit.displayValue(20)...unit.displayValue(115))
+            .curveTemperatureAxis(unit)
             .chartYScale(domain: 0.0...100.0)
             .chartXAxisLabel(unit.symbol)
             .chartYAxisLabel("%")
-            .frame(height: 180)
+            .frame(height: 300)
+            .chartPointerSelection($hoveredX, onSelect: { selectedX = $0 })
+            .onChange(of: unit) { hoveredX = nil; selectedX = nil }
             .onChange(of: selectedX) {
-                if let selectedX { previewCelsius = min(115, max(20, unit.celsiusValue(selectedX))) }
+                if let selectedX { previewCelsius = min(100, max(20, unit.celsiusValue(selectedX))) }
             }
-            Slider(value: $previewCelsius, in: 20...115, step: 1) {
+            Slider(value: $previewCelsius, in: 20...100, step: 1) {
                 Text("Simulated temperature")
             }
             LabeledContent(model.temperature(previewCelsius), value: curve?.controlPercent(for: previewCelsius).map { $0.formatted(format) + "%" } ?? "—")
@@ -204,9 +242,9 @@ private struct CurveEditor: View {
             HStack {
                 Button("Add Point") {
                     guard let last = points.last else { return }
-                    draft.append(DraftPoint(value: .init(celsius: min(115, last.celsius + 5), percent: last.percent)))
+                    draft.append(DraftPoint(value: .init(celsius: min(100, last.celsius + 5), percent: last.percent)))
                 }
-                .disabled(points.count >= 12)
+                .disabled(points.count >= 12 || (points.last?.celsius ?? 100) >= 100)
                 Spacer()
                 Button("Save Curve") {
                     if let curve { model.preferences.storedPercentCurve = curve }

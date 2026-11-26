@@ -106,6 +106,7 @@ struct HistoryChart: View {
     let range: ClosedRange<Date>
     let temperatureUnit: TemperatureUnit?
     var labelsByKey: [SeriesKey: String] = [:]
+    @State private var hoveredDate: Date?
     private let palette: [Color] = [.teal, .orange, .purple, .blue, .pink, .indigo, .green, .brown]
 
     var body: some View {
@@ -115,20 +116,45 @@ struct HistoryChart: View {
                     .frame(maxWidth: .infinity, minHeight: 125)
             } else {
                 let labels = Set(points.map { label(for: $0.key) }).sorted()
-                Chart(points) { point in
-                    let value = temperatureUnit?.displayValue(point.value) ?? point.value
-                    LineMark(x: .value("Time", point.date), y: .value(unit, value),
-                             series: .value("Continuous series", point.line))
-                        .foregroundStyle(by: .value("Reading", label(for: point.key)))
-                    PointMark(x: .value("Time", point.date), y: .value(unit, value))
-                        .foregroundStyle(by: .value("Reading", label(for: point.key)))
-                        .symbolSize(7)
-                        .accessibilityHidden(true)
+                Chart {
+                    ForEach(points) { point in
+                        let value = temperatureUnit?.displayValue(point.value) ?? point.value
+                        LineMark(x: .value("Time", point.date), y: .value(unit, value),
+                                 series: .value("Continuous series", point.line))
+                            .foregroundStyle(by: .value("Reading", label(for: point.key)))
+                        PointMark(x: .value("Time", point.date), y: .value(unit, value))
+                            .foregroundStyle(by: .value("Reading", label(for: point.key)))
+                            .symbolSize(7)
+                            .accessibilityHidden(true)
+                    }
+                    if let hoveredDate, range.contains(hoveredDate) {
+                        let inspected = PlotPoint.nearest(to: hoveredDate, in: points,
+                            tolerance: max(2, ceil(range.upperBound.timeIntervalSince(range.lowerBound) / 180)))
+                        RuleMark(x: .value("Time", hoveredDate))
+                            .foregroundStyle(.secondary)
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                            .annotation(position: .top, alignment: .leading,
+                                        overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                                ChartInspection(title: hoveredDate.formatted(date: .omitted, time: .standard),
+                                    rows: inspected.map { point in
+                                        .init(label: label(for: point.key), value: formatted(point.value),
+                                              color: palette[(labels.firstIndex(of: label(for: point.key)) ?? 0) % palette.count])
+                                    })
+                            }
+                        ForEach(inspected) { point in
+                            PointMark(x: .value("Time", point.date),
+                                      y: .value(unit, temperatureUnit?.displayValue(point.value) ?? point.value))
+                                .foregroundStyle(by: .value("Reading", label(for: point.key)))
+                                .symbolSize(45)
+                                .accessibilityHidden(true)
+                        }
+                    }
                 }
                 .chartForegroundStyleScale(domain: labels, range: labels.indices.map { palette[$0 % palette.count] })
                 .chartXScale(domain: range)
                 .chartYAxisLabel(unit)
                 .chartYScale(domain: yRange)
+                .chartPointerSelection($hoveredDate)
                 .chartXAxis {
                     AxisMarks(values: .automatic(desiredCount: 5)) {
                         AxisGridLine()
@@ -142,9 +168,23 @@ struct HistoryChart: View {
             Label(title, systemImage: temperatureUnit == nil ? "fan" : "thermometer.medium")
         }
         .transaction { $0.animation = nil }
+        .onChange(of: range) { old, new in
+            if let hoveredDate, old.upperBound > old.lowerBound {
+                let fraction = hoveredDate.timeIntervalSince(old.lowerBound) / old.upperBound.timeIntervalSince(old.lowerBound)
+                self.hoveredDate = new.lowerBound.addingTimeInterval(fraction * new.upperBound.timeIntervalSince(new.lowerBound))
+            }
+        }
     }
 
     private func label(for key: SeriesKey) -> String { labelsByKey[key] ?? key.label }
+
+    private func formatted(_ value: Double) -> String {
+        if let temperatureUnit {
+            return temperatureUnit.displayValue(value).formatted(.number.precision(.fractionLength(0...1))) +
+                " " + temperatureUnit.symbol
+        }
+        return value.formatted(.number.precision(.fractionLength(0))) + " RPM"
+    }
 
     private var yRange: ClosedRange<Double> {
         let upper = points.map(\.value).max() ?? 0

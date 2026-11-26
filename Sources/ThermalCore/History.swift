@@ -73,6 +73,22 @@ public struct PlotPoint: Identifiable, Sendable {
     public let segment: Int
     public var line: String { key.label + " " + String(segment) }
     public var id: String { line + " " + String(date.timeIntervalSinceReferenceDate) }
+
+    /// Inspect real samples near the pointer without interpolating across gaps.
+    public static func nearest(to date: Date, in points: [PlotPoint], tolerance: TimeInterval) -> [PlotPoint] {
+        guard date.timeIntervalSinceReferenceDate.isFinite, tolerance.isFinite, tolerance >= 0 else { return [] }
+        var nearest: [SeriesKey: PlotPoint] = [:]
+        for point in points where point.value.isFinite {
+            let distance = abs(point.date.timeIntervalSince(date))
+            guard distance <= tolerance else { continue }
+            if let previous = nearest[point.key] {
+                let previousDistance = abs(previous.date.timeIntervalSince(date))
+                if distance > previousDistance || (distance == previousDistance && point.date >= previous.date) { continue }
+            }
+            nearest[point.key] = point
+        }
+        return nearest.values.sorted { $0.key.label < $1.key.label }
+    }
 }
 
 public struct HistoryBuffer: Sendable {

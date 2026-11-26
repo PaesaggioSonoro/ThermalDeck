@@ -94,8 +94,24 @@ public struct PercentFanCurve: Codable, Equatable, Sendable {
 
     public func controlPercent(for celsius: Double) -> Double? {
         guard (5...125).contains(celsius), let first = points.first else { return nil }
-        if celsius >= 90 { return 100 }
         return celsius < first.celsius ? 0 : target(for: celsius)
+    }
+
+    /// Full requested curve, including zero demand before activation and the
+    /// constant tail after the final editable point. Never changes saved points.
+    public func controlPoints(in range: ClosedRange<Double>) -> [PercentCurvePoint] {
+        guard (5...125).contains(range.lowerBound), (5...125).contains(range.upperBound) else { return [] }
+        let temperatures = Set([range.lowerBound, range.upperBound] +
+            points.map(\.celsius).filter { range.contains($0) }).sorted()
+        return temperatures.flatMap { celsius -> [PercentCurvePoint] in
+            guard let percent = controlPercent(for: celsius) else { return [] }
+            let point = PercentCurvePoint(celsius: celsius, percent: percent)
+            if celsius > range.lowerBound, let before = controlPercent(for: celsius.nextDown),
+               abs(before - percent) > 0.0001 {
+                return [.init(celsius: celsius, percent: before), point]
+            }
+            return [point]
+        }
     }
 }
 
