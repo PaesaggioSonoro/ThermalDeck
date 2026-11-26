@@ -18,7 +18,7 @@
 | TD-13 | Sensor, menu bar, polling and shared percentage controls | Implemented and checked in the QA app |
 | TD-14 | Maximum fan override and prior mode restoration | Verified in Demo and on the development Mac. Automatic is the only prior mode for live overrides. |
 | TD-15 | Cooling shortcuts, selected sensor history and fan alerts | Implemented. Native notification delivery and the menu bar actions need installed testing. |
-| TD-16 | Live curves and adjustable fan targets | Three early-start presets and custom shared curves implemented using max(CPU Core Average, GPU Cluster Average), with helper-side sampling and bounded targets. Tests pass; physical variable-speed verification requires the updated helper. Independent fan controls are deferred. |
+| TD-16 | Live curves and adjustable fan targets | Three temperature presets and custom shared curves implemented using max(CPU Core Average, GPU Cluster Average), with helper-side sampling and bounded targets. Tests pass; physical variable-speed verification requires the updated helper. Independent fan controls are deferred. |
 | TD-17 | Discover and name more M4 Pro temperatures | AppleSMC and HID verified on Mac16,7. Additional probes are available in the diagnostic catalog. |
 | TD-18 | Match the M4 Pro Sensors list to Macs Fan Control labels | 26 requested entries, with four efficiency-core labels sharing two sensor readings. |
 | TD-19 | Match automatic menu bar temperatures to Sensors | Uses visible readings and the same precision. The dropdown identifies the source. |
@@ -27,3 +27,4 @@
 | TD-22 | Refresh the project README | App icon, platform and CI badges, Overview screenshot, feature summary, and source/helper setup instructions added. Links, assets, and rendered presentation checked. |
 | TD-23 | Keep performance-core temperatures visible during parked sensor gaps | Retain each core's last valid measurement for Sensors and individual menu bar readouts. Preserve its measurement time, exclude held values from fresh telemetry, and clear the cache after sleep/restart. Regression tests cover gaps, bank recovery and expiry. |
 | TD-24 | Enlarge and inspect charts | Curve charts extend through 100 °C with flat outer sections and larger plotting areas. Hover guides/readouts cover presets, Custom, Overview and both History charts. Custom control honors its last percentage instead of forcing 100% at 90 °C. |
+| TD-25 | Revise default profile temperatures | Quiet 70–95 °C, Balanced 65–90 °C, Performance 60–85 °C. Each starts at 25% and ramps to 100%; profile labels, plots and documentation use the new thresholds. |

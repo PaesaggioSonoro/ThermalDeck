@@ -71,7 +71,7 @@ private func demoSample(at time: ContinuousClock.Instant, demand: Double = 1_600
     #expect(cooling.presentedSnapshot(at: later)?.fans.map(\.mode) == [.system, .system])
 }
 
-@Test func demoSharedCurveUsesTheSameEarlyStartAndRestoresAfterMaximum() {
+@Test func demoSharedCurveUsesThePresetThresholdAndRestoresAfterMaximum() {
     let start = ContinuousClock.now
     var cooling = DemoCooling(startingAt: start)
     _ = cooling.update(demoSample(at: start, temperature: 40), at: start)
@@ -79,8 +79,8 @@ private func demoSample(at time: ContinuousClock.Instant, demand: Double = 1_600
     #expect(cooling.mode == .custom)
     #expect(cooling.presentedSnapshot(at: start)?.fans.map(\.mode) == [.system, .system])
     let warm = start + .seconds(1)
-    let sample = cooling.update(demoSample(at: warm, temperature: 55), at: warm)
-    #expect(sample.fans.map(\.target) == [2625, 2406.25])
+    let sample = cooling.update(demoSample(at: warm, temperature: 75), at: warm)
+    #expect(sample.fans.map(\.target) == [2400, 2200])
     cooling.toggleMaximum(at: warm)
     #expect(cooling.previousMode == .custom)
     cooling.toggleMaximum(at: warm)

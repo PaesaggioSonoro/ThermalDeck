@@ -3,19 +3,22 @@ import Testing
 import ThermalCore
 @testable import HardwareAccess
 
-@Test func presetsShareAnEarlyStartAndDifferOnlyInSteepness() {
-    for preset in CoolingPreset.allCases {
+@Test func presetsUseRequestedTemperatureRangesAndKeepPerformanceTheMostAggressive() {
+    for (preset, start, full) in [(CoolingPreset.quiet, 70.0, 95.0), (.balanced, 65, 90), (.performance, 60, 85)] {
         var response = LiveCurveResponse()
         let now = ContinuousClock.now
-        #expect(response.step(curve: preset.curve, celsius: 44, at: now) == 0)
-        #expect(response.step(curve: preset.curve, celsius: 45, at: now) == 25)
-        #expect(preset.curve.target(for: preset.fullSpeedCelsius) == 100)
+        #expect(preset.startCelsius == start)
+        #expect(preset.fullSpeedCelsius == full)
+        #expect(response.step(curve: preset.curve, celsius: start - 0.1, at: now) == 0)
+        #expect(response.step(curve: preset.curve, celsius: start, at: now) == 25)
+        #expect(preset.curve.controlPercent(for: (start + full) / 2) == 62.5)
+        #expect(preset.curve.controlPercent(for: full) == 100)
         #expect(preset.curve.points.count == 2)
     }
-    for temperature in stride(from: 45.0, through: 115.0, by: 0.5) {
-        let quiet = CoolingPreset.quiet.curve.target(for: temperature)!
-        let balanced = CoolingPreset.balanced.curve.target(for: temperature)!
-        let performance = CoolingPreset.performance.curve.target(for: temperature)!
+    for temperature in stride(from: 20.0, through: 115.0, by: 0.5) {
+        let quiet = CoolingPreset.quiet.curve.controlPercent(for: temperature)!
+        let balanced = CoolingPreset.balanced.curve.controlPercent(for: temperature)!
+        let performance = CoolingPreset.performance.curve.controlPercent(for: temperature)!
         #expect(quiet <= balanced && balanced <= performance)
     }
 }
@@ -44,7 +47,7 @@ import ThermalCore
     #expect(curve.controlPoints(in: 90...100).map(\.percent) == [75, 75])
     #expect(curve.controlPoints(in: 20...40).map(\.percent) == [0, 0])
     let preset = CoolingPreset.balanced.curve
-    #expect(preset.controlPoints(in: 20...100).filter { $0.celsius == 45 }.map(\.percent) == [0, 25])
+    #expect(preset.controlPoints(in: 20...100).filter { $0.celsius == 65 }.map(\.percent) == [0, 25])
     #expect(preset.points.count == 2)
 }
 

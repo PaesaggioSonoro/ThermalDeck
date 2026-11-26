@@ -41,7 +41,7 @@
 | **History and alerts** | Track up to four individual sensors, export CSV or JSON, and enable local notifications. Saved history is opt-in. |
 | **Native preferences** | Light, dark, and system appearance, Celsius or Fahrenheit, and dashboard polling down to 0.5 seconds. Background polling uses at least 1 second. |
 
-Both fans follow one shared percentage curve using the higher of CPU Core Average and GPU Cluster Average. The three presets start at 45 °C and 25%, reaching full speed at 85 °C (Quiet), 75 °C (Balanced), or 65 °C (Performance). Only their steepness differs. Custom curves use the same temperature source.
+Both fans follow one shared percentage curve using the higher of CPU Core Average and GPU Cluster Average. Quiet starts at 70 °C and reaches full speed at 95 °C; Balanced uses 65–90 °C, and Performance uses 60–85 °C. Each starts at 25% and ramps linearly to 100%. Custom curves use the same temperature source.
 
 ## Getting started
 

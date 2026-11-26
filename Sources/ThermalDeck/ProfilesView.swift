@@ -17,12 +17,12 @@ struct ProfilesView: View {
                 }
             }
             Divider()
-            Text("All three curves start at \(model.temperature(CoolingPreset.startCelsius)) and 25% speed. Choose how steeply they ramp up.")
+            Text("Each profile starts at 25% speed and ramps linearly to 100%.")
                 .font(.callout).foregroundStyle(.secondary)
             ForEach(CoolingPreset.allCases) { preset in
                 HStack {
                     row(preset.rawValue, model.coolingLabel == preset.rawValue ? "Active" : "",
-                        detail: "Full speed at \(model.temperature(preset.fullSpeedCelsius)).", icon: "fan")
+                        detail: "Starts at \(model.temperature(preset.startCelsius)); full speed at \(model.temperature(preset.fullSpeedCelsius)).", icon: "fan")
                     Button("Use \(preset.rawValue)") { model.activateCurve(preset.curve, name: preset.rawValue) }
                         .disabled(!model.canSelectCurve)
                 }
@@ -30,7 +30,7 @@ struct ProfilesView: View {
             }
             presetChart
             LabeledContent("Control temperature", value: model.temperature(model.snapshot.curveTemperature()))
-            Text("Uses the higher of CPU Core Average and GPU Cluster Average. Both fans follow the same percentage; Quiet is the gentlest of these earlier-cooling curves.")
+            Text("Uses the higher of CPU Core Average and GPU Cluster Average. Both fans follow the same percentage; Performance starts cooling first.")
                 .font(.callout).foregroundStyle(.secondary)
             Divider()
             HStack(alignment: .center) {

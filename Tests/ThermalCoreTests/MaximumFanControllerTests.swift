@@ -18,7 +18,7 @@ private final class FanRegisters: MaximumFanRegisters {
     var settleDelay: Duration?
     private var targetWrittenAt: [UInt8: ContinuousClock.Instant] = [:]
     var thermalPressure = false
-    var curveTemperature: Double? = 55
+    var curveTemperature: Double? = 75
     var writes = 0
     var time = ContinuousClock.now
 
@@ -165,11 +165,11 @@ private final class FanRegisters: MaximumFanRegisters {
     #expect(control.start(curve: CoolingPreset.balanced.curve) == .curve)
     #expect(registers.writes == 0)
     #expect(control.needsRestoration) // An armed curve still belongs to the requesting session.
-    registers.curveTemperature = 55
+    registers.curveTemperature = 75
     #expect(control.status() == .curve)
-    let percent = CoolingPreset.balanced.curve.target(for: 55)!
+    let percent = CoolingPreset.balanced.curve.target(for: 75)!
     #expect(zip(registers.targets, registers.maxima).allSatisfy { abs($0 / $1 * 100 - percent) < 0.01 })
-    registers.curveTemperature = 80
+    registers.curveTemperature = 95
     #expect(control.status() == .curve)
     #expect(registers.targets == registers.maxima)
     #expect(control.restore() == .automatic)
@@ -181,7 +181,7 @@ private final class FanRegisters: MaximumFanRegisters {
     registers.manualAvailableAt = registers.time + .seconds(8)
     let control = MaximumFanController(registers: registers,
         wait: { registers.time += .seconds($0) }, now: { registers.time },
-        temperature: { registers.time >= registers.manualAvailableAt! ? 88 : 48 })
+        temperature: { registers.time >= registers.manualAvailableAt! ? 100 : 75 })
     #expect(control.start(curve: CoolingPreset.quiet.curve) == .curve)
     #expect(registers.targets == registers.maxima)
     #expect(control.start() == .maximum)
@@ -199,7 +199,7 @@ private final class FanRegisters: MaximumFanRegisters {
     #expect(registers.flag == 0)
     #expect(registers.modes == [3, 3])
     #expect(control.needsRestoration)
-    registers.curveTemperature = 60
+    registers.curveTemperature = 80
     #expect(control.status() == .curve)
     #expect(registers.flag == 1)
     #expect(control.restore() == .automatic)
@@ -213,7 +213,7 @@ private final class FanRegisters: MaximumFanRegisters {
     #expect(control.status() == .failed)
     #expect(registers.flag == 0)
     #expect(!control.needsRestoration)
-    registers.curveTemperature = 55
+    registers.curveTemperature = 75
     registers.rejectSecondTarget = true
     #expect(control.start(curve: CoolingPreset.balanced.curve) == .failed)
     #expect(registers.modes == [3, 3])

@@ -3,20 +3,27 @@ import Foundation
 public enum CoolingPreset: String, CaseIterable, Identifiable, Sendable {
     case quiet = "Quiet", balanced = "Balanced", performance = "Performance"
     public var id: Self { self }
-    public static let startCelsius = 45.0
     public static let startPercent = 25.0
+
+    public var startCelsius: Double {
+        switch self {
+        case .quiet: 70
+        case .balanced: 65
+        case .performance: 60
+        }
+    }
 
     public var fullSpeedCelsius: Double {
         switch self {
-        case .quiet: 85
-        case .balanced: 75
-        case .performance: 65
+        case .quiet: 95
+        case .balanced: 90
+        case .performance: 85
         }
     }
 
     public var curve: PercentFanCurve {
-        // Fixed, validated constants: only the slope changes between presets.
-        try! PercentFanCurve(points: [.init(celsius: Self.startCelsius, percent: Self.startPercent),
+        // Each preset uses the same ramp, shifted to its activation temperature.
+        try! PercentFanCurve(points: [.init(celsius: startCelsius, percent: Self.startPercent),
                                      .init(celsius: fullSpeedCelsius, percent: 100)])
     }
 }
