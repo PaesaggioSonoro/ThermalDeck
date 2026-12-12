@@ -23,14 +23,13 @@ struct ThermalDeckApp: App {
                 .onAppear {
                     appDelegate.installMenuBar(model: model, showDashboard: { [openWindow] in
                         openWindow(id: "dashboard")
-                        NSApp.activate()
                     })
                 }
         }
         .defaultSize(width: 1060, height: 730)
         .commands {
             CommandGroup(after: .windowArrangement) {
-                Button("Open Dashboard", action: showDashboard)
+                Button("Open Dashboard", action: appDelegate.showDashboard)
                     .keyboardShortcut("0")
             }
         }
@@ -42,11 +41,6 @@ struct ThermalDeckApp: App {
         }
     }
 
-    private func showDashboard() {
-        AppPresentationController.prepareForWindow()
-        openWindow(id: "dashboard")
-        NSApp.activate()
-    }
 }
 
 private extension Appearance {

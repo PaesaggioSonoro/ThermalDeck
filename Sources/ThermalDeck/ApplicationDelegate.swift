@@ -15,6 +15,8 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, UNUserNotifica
         AppPresentationController.prepareForWindow()
     }
 
+    func showDashboard() { presentation?.showDashboard() }
+
     func installMenuBar(model: AppModel, showDashboard: @escaping () -> Void) {
         guard menuBar == nil else { return }
         self.model = model

@@ -14,6 +14,8 @@ Closing the dashboard with the red close button or Command-W keeps ThermalDeck r
 
 Settings includes Show icon in dock, enabled by default. Turn it off to hide the Dock icon when all app windows are closed. An open dashboard or Settings window keeps the icon visible even when another app is in front. A minimized window also keeps its Dock entry so you can restore it.
 
+Show ThermalDeck and the Open Dashboard shortcut (Command-0) wait for the dashboard window and explicitly bring it forward after restoring the Dock icon. They also restore a minimized dashboard. Closing the window cancels a pending focus request.
+
 Open Settings with the gear beside the Mac model to choose Celsius or Fahrenheit and a dashboard interval. A visible, active dashboard can poll every 0.5 seconds. Background polling uses an interval of at least 1 second. Local alerts require opt-in and macOS notification permission. A high-temperature notification threshold is a personal setting. Alert policy uses the available mapped CPU/GPU peak, a cooldown and hysteresis.
 
 Automatic leaves cooling to macOS. In Profiles, Quiet starts at 70 °C and reaches full speed at 95 °C. Balanced uses 65–90 °C, and Performance uses 60–85 °C. Each starts at 25% of each fan's maximum, then ramps linearly to 100% over 25 °C. Performance starts cooling first; Quiet starts last.
